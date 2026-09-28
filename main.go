@@ -2255,6 +2255,15 @@ ensureFirewallRule()
 		server := strings.TrimSpace(req.Server)
 		token := strings.TrimSpace(req.Token)
 		sub, subOK := sanitizeSubdomain(req.Sub)
+		prev := cfgSnapshot()
+		if server == "" {
+			server = prev.TunnelServer
+		}
+		// A blank token keeps the saved one, so the UI can render the field
+		// as a placeholder instead of echoing the secret back to the page.
+		if token == "" {
+			token = prev.TunnelToken
+		}
 		if server == "" || token == "" {
 			http.Error(w, "relay server and token are required", http.StatusBadRequest)
 			return
@@ -2807,7 +2816,7 @@ function openTrackMenu(btn,t){closeTrackMenu();var inQueue=queue.indexOf(t.id)>=
 function artistAvatarHtml(name,cls){return '<div class="avatar'+(cls?' '+cls:'')+'">'+svg('person')+'</div>'}
 function openModal(title,bodyHtml,okText,okClass,onOk,focusSel,noCancel){var back=document.createElement('div');back.className='modal-backdrop';back.innerHTML='<div class="modal"><div class="modal-head"><div class="modal-title">'+title+'</div><button class="modal-x" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div><div class="modal-body">'+bodyHtml+'</div><div class="modal-actions"><button class="'+okClass+'" data-x="ok">'+okText+'</button>'+(noCancel?'':'<button class="btn-ghost" data-x="cancel">Cancel</button>')+'</div></div>';function close(){back.remove()}back.addEventListener('click',function(e){if(e.target===back)close()});document.body.appendChild(back);var cxb=back.querySelector('[data-x="cancel"]');if(cxb)cxb.onclick=close;back.querySelector('.modal-x').onclick=close;var okb=back.querySelector('[data-x="ok"]');okb.onclick=function(){if(onOk&&onOk(close,okb)===false)return;close()};if(focusSel){var fi=back.querySelector(focusSel);if(fi)setTimeout(function(){fi.focus()},30)}setTimeout(function(){back.classList.add('show')},10);return back}
 function openSettings(){var xhr=new XMLHttpRequest();xhr.open('GET','/api/config',true);xhr.onload=function(){var info={};try{info=JSON.parse(xhr.responseText)||{}}catch(e){}showSettingsModal(info)};xhr.onerror=function(){};xhr.send()}
-var savedPort=8085;function showSettingsModal(info){var name=(info&&info.name)||'Audiocove',dir=(info&&info.musicDir)||'',port=(info&&info.port)||8085,curPort=Number(location.port)||8085;savedPort=Math.floor(port)||8085;var body='<div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px">Server name</div><input type="text" id="settingsName" class="modal-input" value="'+escapeAttr(name)+'" maxlength="40" autocomplete="off"><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Music folder</div><div style="display:flex;gap:8px;align-items:flex-end"><input type="text" id="musicDirInput" class="modal-input" value="'+escapeAttr(dir)+'" placeholder="C:\\Music" autocomplete="off" style="flex:1"><button class="btn-ghost" id="settingsBrowse" title="Choose a folder on this computer"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Browse</button></div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Port (applies after restart)</div><input type="number" id="settingsPort" class="modal-input" value="'+port+'" min="1" max="65535" step="1"><div style="margin-top:6px;font-size:12px;color:var(--text-faint);line-height:1.45">Some Wi-Fi routers can block the server from other devices on certain ports. <a href="javascript:void(0)" id="portHelpLink" style="color:var(--accent);cursor:pointer">Learn more...</a></div><div style="margin-top:8px;font-size:12px;color:var(--text-faint)">These settings only affect this server and are editable only from this computer. Other devices cannot change them.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsStop" '+(info.stopOnClose?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsStop" style="cursor:pointer">Stop the server when I close this tab</label></div><div style="font-size:12px;color:var(--text-faint)">If the page on this computer is closed, the server stops after about a minute.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Appearance</div><div style="margin-top:6px;display:flex;gap:8px"><button class="btn-ghost" id="themeLightBtn" style="flex:1">Light</button><button class="btn-ghost" id="themeDarkBtn" style="flex:1">Dark</button></div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Downloads</div><div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsDl" '+(info.allowDownloads?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsDl" style="cursor:pointer">Allow other devices to download songs</label></div><div style="font-size:12px;color:var(--text-faint)">If off, the Download button is hidden and the server refuses downloads. Streaming is not affected.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Other devices</div><button class="btn-ghost" id="netCheckBtn" style="margin-top:6px">'+svg('history')+' Check why other devices cannot connect</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows the addresses to open from other devices and whether Windows Firewall allows them.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Server log</div><button class="btn-ghost" id="viewLogBtn" style="margin-top:6px">'+svg('history')+' View server log</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See the server activity log and clear it if it grows.</div><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><button class="btn-ghost" id="settingsRestart"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Restart server</button><button class="btn-danger settings-shutdown" id="settingsShutdown"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg> Shut down server</button></div>';openModal('Settings',body,'Save settings','btn-play',function(close,okb){var inp=document.getElementById('musicDirInput');var v=inp?inp.value.trim():'';if(!v){showToast('Enter a music folder path');return false}var nm=document.getElementById('settingsName');var nv=nm?nm.value.trim():'';var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;if(!pv||pv<1||pv>65535){showToast('Enter a valid port (1-65535)');return false}var sc=document.getElementById('settingsStop');var scv=sc?sc.checked:true;var dl=document.getElementById('settingsDl');var dlv=dl?dl.checked:allowDownloads;setSavingBtn(okb,true);var x=new XMLHttpRequest();x.open('PUT','/api/config',true);x.setRequestHeader('Content-Type','application/json');x.onload=function(){if(x.status>=200&&x.status<300){var d={};try{d=JSON.parse(x.responseText)}catch(e){}savedPort=d.port||savedPort;setSavingBtn(okb,false,'Save settings');showToast('Settings saved - restarting server...');execRestart(pv)}else{setSavingBtn(okb,false,'Save settings');showToast('Could not save settings')}};x.onerror=function(){setSavingBtn(okb,false,'Save settings');showToast('Connection error')};x.send(JSON.stringify({musicDir:v,name:nv||name,port:pv,stopOnClose:scv,allowDownloads:dlv}));return false},'#settingsName');var ncb=document.getElementById('netCheckBtn');if(ncb)ncb.onclick=networkCheck;var tl=document.getElementById('themeLightBtn');if(tl)tl.onclick=function(){applyTheme('light')};var td=document.getElementById('themeDarkBtn');if(td)td.onclick=function(){applyTheme('dark')};var plh=document.getElementById('portHelpLink');if(plh)plh.onclick=function(){openModal('About the port','<div style="line-height:1.6;color:var(--text)">Some home Wi-Fi routers quietly block certain ports for other devices, even though the server works fine on this computer and the firewall allows it. That makes the app look unreachable from your phone, tablet or other computer even though it is actually running. If that happens, try a different port: pick a less common one, avoid very well-known ports, and make sure the number you choose here also appears in the address you open on other devices. The server log and the &ldquo;Check why other devices cannot connect&rdquo; tool can help confirm whether the problem is the network rather than the server.</div>','Close','btn-play',null,null,true)};var lb=document.getElementById('viewLogBtn');if(lb)lb.onclick=viewLog;var br=document.getElementById('settingsBrowse');if(br)br.onclick=function(){if(br.disabled)return;br.disabled=true;var x=new XMLHttpRequest();x.open('POST','/api/pickfolder',true);x.onload=function(){br.disabled=false;var d={};try{d=JSON.parse(x.responseText)||{}}catch(e){}if(d.cancelled){showToast('Folder selection cancelled');return}if(d.musicDir){var inp=document.getElementById('musicDirInput');if(inp)inp.value=d.musicDir;showToast('Folder selected')}else showToast('Could not open the folder dialog')};x.onerror=function(){br.disabled=false;showToast('Connection error')};x.send()};var rs=document.getElementById('settingsRestart');if(rs)rs.onclick=function(){openModal('Restart the server?','The server restarts in a moment. Everyone on the LAN briefly disconnects and comes back when it is ready.','Restart','btn-play',function(){execRestart(getSavedPort())})};var sd=document.getElementById('settingsShutdown');if(sd)sd.onclick=function(){openModal('Shut down the server?','This stops the server for everyone connected to it. You will not be able to use the player until it is started again.','Shut down','btn-danger',function(){execShutdown()})}}
+var savedPort=8085;function showSettingsModal(info){var name=(info&&info.name)||'Audiocove',dir=(info&&info.musicDir)||'',port=(info&&info.port)||8085,curPort=Number(location.port)||8085;savedPort=Math.floor(port)||8085;var body='<div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px">Server name</div><input type="text" id="settingsName" class="modal-input" value="'+escapeAttr(name)+'" maxlength="40" autocomplete="off"><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Music folder</div><div style="display:flex;gap:8px;align-items:flex-end"><input type="text" id="musicDirInput" class="modal-input" value="'+escapeAttr(dir)+'" placeholder="C:\\Music" autocomplete="off" style="flex:1"><button class="btn-ghost" id="settingsBrowse" title="Choose a folder on this computer"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Browse</button></div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Port (applies after restart)</div><input type="number" id="settingsPort" class="modal-input" value="'+port+'" min="1" max="65535" step="1"><div style="margin-top:6px;font-size:12px;color:var(--text-faint);line-height:1.45">Some Wi-Fi routers can block the server from other devices on certain ports. <a href="javascript:void(0)" id="portHelpLink" style="color:var(--accent);cursor:pointer">Learn more...</a></div><div style="margin-top:8px;font-size:12px;color:var(--text-faint)">These settings only affect this server and are editable only from this computer. Other devices cannot change them.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsStop" '+(info.stopOnClose?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsStop" style="cursor:pointer">Stop the server when I close this tab</label></div><div style="font-size:12px;color:var(--text-faint)">If the page on this computer is closed, the server stops after about a minute.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Appearance</div><div style="margin-top:6px;display:flex;gap:8px"><button class="btn-ghost" id="themeLightBtn" style="flex:1">Light</button><button class="btn-ghost" id="themeDarkBtn" style="flex:1">Dark</button></div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Downloads</div><div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsDl" '+(info.allowDownloads?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsDl" style="cursor:pointer">Allow other devices to download songs</label></div><div style="font-size:12px;color:var(--text-faint)">If off, the Download button is hidden and the server refuses downloads. Streaming is not affected.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Share online</div><button class="btn-ghost" id="shareOnlineBtn" style="margin-top:6px;width:100%">Make this library reachable from the internet</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Gets a public address such as yourname.audiocove.space, protected by a password. Devices on your own network are unaffected.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Other devices</div><button class="btn-ghost" id="netCheckBtn" style="margin-top:6px">'+svg('history')+' Check why other devices cannot connect</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows the addresses to open from other devices and whether Windows Firewall allows them.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Server log</div><button class="btn-ghost" id="viewLogBtn" style="margin-top:6px">'+svg('history')+' View server log</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See the server activity log and clear it if it grows.</div><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><button class="btn-ghost" id="settingsRestart"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Restart server</button><button class="btn-danger settings-shutdown" id="settingsShutdown"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg> Shut down server</button></div>';openModal('Settings',body,'Save settings','btn-play',function(close,okb){var inp=document.getElementById('musicDirInput');var v=inp?inp.value.trim():'';if(!v){showToast('Enter a music folder path');return false}var nm=document.getElementById('settingsName');var nv=nm?nm.value.trim():'';var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;if(!pv||pv<1||pv>65535){showToast('Enter a valid port (1-65535)');return false}var sc=document.getElementById('settingsStop');var scv=sc?sc.checked:true;var dl=document.getElementById('settingsDl');var dlv=dl?dl.checked:allowDownloads;setSavingBtn(okb,true);var x=new XMLHttpRequest();x.open('PUT','/api/config',true);x.setRequestHeader('Content-Type','application/json');x.onload=function(){if(x.status>=200&&x.status<300){var d={};try{d=JSON.parse(x.responseText)}catch(e){}savedPort=d.port||savedPort;setSavingBtn(okb,false,'Save settings');showToast('Settings saved - restarting server...');execRestart(pv)}else{setSavingBtn(okb,false,'Save settings');showToast('Could not save settings')}};x.onerror=function(){setSavingBtn(okb,false,'Save settings');showToast('Connection error')};x.send(JSON.stringify({musicDir:v,name:nv||name,port:pv,stopOnClose:scv,allowDownloads:dlv}));return false},'#settingsName');var ncb=document.getElementById('netCheckBtn');if(ncb)ncb.onclick=networkCheck;var tl=document.getElementById('themeLightBtn');if(tl)tl.onclick=function(){applyTheme('light')};var td=document.getElementById('themeDarkBtn');if(td)td.onclick=function(){applyTheme('dark')};var plh=document.getElementById('portHelpLink');if(plh)plh.onclick=function(){openModal('About the port','<div style="line-height:1.6;color:var(--text)">Some home Wi-Fi routers quietly block certain ports for other devices, even though the server works fine on this computer and the firewall allows it. That makes the app look unreachable from your phone, tablet or other computer even though it is actually running. If that happens, try a different port: pick a less common one, avoid very well-known ports, and make sure the number you choose here also appears in the address you open on other devices. The server log and the &ldquo;Check why other devices cannot connect&rdquo; tool can help confirm whether the problem is the network rather than the server.</div>','Close','btn-play',null,null,true)};var lb=document.getElementById('viewLogBtn');if(lb)lb.onclick=viewLog;var br=document.getElementById('settingsBrowse');if(br)br.onclick=function(){if(br.disabled)return;br.disabled=true;var x=new XMLHttpRequest();x.open('POST','/api/pickfolder',true);x.onload=function(){br.disabled=false;var d={};try{d=JSON.parse(x.responseText)||{}}catch(e){}if(d.cancelled){showToast('Folder selection cancelled');return}if(d.musicDir){var inp=document.getElementById('musicDirInput');if(inp)inp.value=d.musicDir;showToast('Folder selected')}else showToast('Could not open the folder dialog')};x.onerror=function(){br.disabled=false;showToast('Connection error')};x.send()};var rs=document.getElementById('settingsRestart');if(rs)rs.onclick=function(){openModal('Restart the server?','The server restarts in a moment. Everyone on the LAN briefly disconnects and comes back when it is ready.','Restart','btn-play',function(){execRestart(getSavedPort())})};var sd=document.getElementById('settingsShutdown');if(sd)sd.onclick=function(){openModal('Shut down the server?','This stops the server for everyone connected to it. You will not be able to use the player until it is started again.','Shut down','btn-danger',function(){execShutdown()})}}
 function getSavedPort(){var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;return (pv>=1&&pv<=65535)?pv:(savedPort||8085)}
 function aboutApp(){if(isLocal()){openAboutHost();return}openAboutClient()}function openAboutHost(){var body='<div class="about-logo"><span class="about-icon"><img src="/favicon.ico" alt="Audiocove" draggable="false"></span><div><div class="about-brand">Audiocove<span class="version">v1.0</span></div><div class="about-sub">A private music server for your home</div></div></div><div class="about-desc">Audiocove turns a folder of music on this computer into a streaming service for your home network. Open the server address on any phone, tablet, TV or PC on your network and the whole library is ready to play.</div><div class="about-h">How to use it</div><ul class="about-list"><li><b>Search</b> songs, artists, albums and playlists from the bar at the top.</li><li>Press the <b>+</b> on any song to queue it, play it next, or add it to a playlist.</li><li>Tap the <b>heart</b> to favorite a song, or build your own <b>playlists</b>.</li><li>Lyrics appear on the Now Playing screen automatically when the file has them, and Audiocove falls back to the <b>LRCLIB</b> online library when they are missing.</li><li>The dashboard highlights your most-played songs, artists and albums, and <b>Genres</b> help you browse the whole library by tag.</li><li><b>Mixes</b> automatically curate your library - top songs, favorites, fresh finds and genre blends - and you can save any mix as a playlist.</li><li>Favorites, playlists and the last song you played are saved on this device and come back next time.</li></ul><div class="about-h">About the server</div><ul class="about-list"><li>The music folder, server name and port are set in <b>Settings</b>, which is only available on the computer running the server.</li><li>Saving settings restarts the server and reloads this page automatically.</li><li>Other devices can listen over your network, but cannot change settings or stop the server. Use <b>Settings &rarr; Check why other devices cannot connect</b> for help.</li><li>The server can stop itself shortly after you close this page, using the <b>Stop when I close this tab</b> option in Settings.</li></ul><div class="about-note">Your music never leaves your home network. No accounts, no cloud, no ads.</div><div class="about-cr">&copy; 2026 Exe Innovate. All rights reserved.</div>';openModal('About Audiocove',body,'Got it','btn-play',null,null,true)}function openAboutClient(){var body='<div class="about-logo"><span class="about-icon"><img src="/favicon.ico" alt="Audiocove" draggable="false"></span><div><div class="about-brand">Audiocove<span class="version">v1.0</span></div><div class="about-sub">A private music server for your home</div></div></div><div class="about-desc">This device is connected to a Audiocove server on your home network. You can browse its library and play anything it shares, right here in this page.</div><div class="about-h">How to use it</div><ul class="about-list"><li><b>Search</b> songs, artists, albums and playlists from the bar at the top.</li><li>Press the <b>+</b> on any song to queue it, play it next, or add it to a playlist.</li><li>Tap the <b>heart</b> to favorite a song, or build your own <b>playlists</b>.</li><li>Lyrics appear on the Now Playing screen automatically when the file has them, and Audiocove falls back to the <b>LRCLIB</b> online library when they are missing.</li><li>The dashboard highlights your most-played songs, artists and albums, and <b>Genres</b> help you browse the whole library by tag.</li><li><b>Mixes</b> automatically curate the library - top songs, favorites, fresh finds and genre blends - and you can save any mix as a playlist.</li><li>Favorites, playlists and the last song you played are saved on this device and come back next time.</li></ul><div class="about-h">About this connection</div><ul class="about-list"><li>The music lives on the computer running the server, not on this device.</li><li>The folder it streams from and the server port are managed on that computer and cannot be changed here.</li><li>If the library seems out of date, ask the person running the server to refresh it.</li><li>It is private to your network: no accounts, no cloud, no ads.</li></ul><div class="about-cr">&copy; 2026 Exe Innovate. All rights reserved.</div>';openModal('About Audiocove',body,'Got it','btn-play',null,null,true)}
 function serverUp(url,cb){var x=new XMLHttpRequest();x.open('GET',url,true);x.timeout=3000;x.onload=function(){cb(x.status>=200&&x.status<500)};x.onerror=function(){cb(false)};x.onabort=function(){cb(false)};x.ontimeout=function(){cb(false)};x.send()}
@@ -2866,5 +2875,170 @@ function fmtTime(s){if(!isFinite(s))return'0:00';var m=Math.floor(s/60),sec=Math
 var lastSearchView=null;function onSearchInput(){if(searchQuery()){if(currentView!=='search')lastSearchView=currentView;renderSearch(document.getElementById('mainContent'))}else{renderView(lastSearchView||'home',null);lastSearchView=null}}
 function renderSearch(c){c.scrollTop=0;currentView='search';currentParam=null;updateNav('search');var q=searchQuery();if(!q){c.innerHTML=emptyHtml('Type in the search bar to find tracks, artists and albums.');return}var songs=[],arts=[],smap={},albs=[],amap={},pls=[];for(var i=0;i<tracks.length;i++){var t=tracks[i];var mS=t.title.toLowerCase().indexOf(q)>=0,mA=t.artist.toLowerCase().indexOf(q)>=0,mAL=t.album.toLowerCase().indexOf(q)>=0;if(!mS&&!mA&&!mAL)continue;if(mS)songs.push(t);if(mA&&!smap[t.artist]){smap[t.artist]=1;arts.push(t.artist)}if(mAL&&!amap[albumKey(t.artist,t.album)]){amap[albumKey(t.artist,t.album)]=1;albs.push(albumKey(t.artist,t.album))}}for(var k=0;k<playlists.length;k++)if((playlists[k].name||'').toLowerCase().indexOf(q)>=0)pls.push(playlists[k]);var h='<div class="view-header"><h2>Results for &ldquo;'+escapeHtml(q)+'&rdquo;</h2></div>';if(!songs.length&&!arts.length&&!albs.length&&!pls.length){c.innerHTML=h+emptyHtml('Nothing matched your search.');return}var uid='sr'+Date.now();if(songs.length)h+=sec('Songs',songs.length,'<table class="track-table"><thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th></th></tr></thead><tbody id="'+uid+'s"></tbody></table>');if(arts.length){var ah='<div class="artist-grid">';for(var a=0;a<arts.length;a++){var ac=0;for(var x=0;x<tracks.length;x++)if(tracks[x].artist===arts[a])ac++;ah+='<div class="artist-card" data-artist="'+escapeAttr(arts[a])+'">'+artistAvatarHtml(arts[a])+'<div class="artist-name">'+escapeHtml(arts[a])+'</div><div class="artist-meta">'+ac+' songs</div></div>'}ah+='</div>';h+=sec('Artists',arts.length,ah)}if(albs.length)h+=sec('Albums',albs.length,albumGridHtml(albs));if(pls.length){var ph='<div class="pl-grid">';for(var p=0;p<pls.length;p++){ph+='<div class="pl-card" data-plid="'+pls[p].id+'"><div class="pl-art">'+svg('playlist')+'</div><div class="pl-info"><div class="pl-name">'+escapeHtml(pls[p].name||'Untitled')+'</div><div class="pl-meta">'+(pls[p].ids?pls[p].ids.length:0)+' songs</div></div></div>'}ph+='</div>';h+=sec('Playlists',pls.length,ph)}c.innerHTML=h;if(songs.length)renderTrackRows(songs,songs,'','',uid+'s');bindAlbumGrid(c);var cards=c.getElementsByClassName('artist-card');for(var v2=0;v2<cards.length;v2++){(function(card){card.onclick=function(){navigate('artistDetail',card.getAttribute('data-artist'))}})(cards[v2])}var pcs=c.getElementsByClassName('pl-card');for(var v3=0;v3<pcs.length;v3++){(function(card){card.onclick=function(){navigate('playlistDetail',card.getAttribute('data-plid'))}})(pcs[v3])}}
 function escapeHtml(s){if(s===null||s===undefined)return'';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}function escapeAttr(s){return escapeHtml(s).replace(/\u0000/g,'')}
+// --- remote access + share password ---------------------------------------
+// Uses only single/double quotes: this block lives inside a Go raw string,
+// so a backtick would terminate it.
+
+function acVal(id){var e=document.getElementById(id);return e?e.value.trim():''}
+
+function acJSON(method,url,body,cb){
+  var x=new XMLHttpRequest();
+  x.open(method,url,true);
+  if(body!==null&&body!==undefined)x.setRequestHeader('Content-Type','application/json');
+  x.onload=function(){
+    var d={};
+    try{d=JSON.parse(x.responseText)||{}}catch(e){d={message:x.responseText||''}}
+    cb(x.status,d);
+  };
+  x.onerror=function(){cb(0,{message:'Connection error'})};
+  if(body!==null&&body!==undefined)x.send(JSON.stringify(body));else x.send();
+}
+
+var acLoginBuilt=false;
+function acShowLogin(){
+  if(acLoginBuilt)return;
+  acLoginBuilt=true;
+  var back=document.createElement('div');
+  back.id='acLoginGate';
+  back.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg,#0b0b0f);display:flex;align-items:center;justify-content:center;padding:24px';
+  back.innerHTML='<form style="width:100%;max-width:330px;text-align:center">'
+    +'<div style="font-size:24px;font-weight:600;color:var(--text,#fff);margin-bottom:6px">Audiocove</div>'
+    +'<div style="font-size:13px;color:var(--text-faint,#888);margin-bottom:20px;line-height:1.5">This library is private.<br>Enter the password to listen.</div>'
+    +'<input type="password" id="acLoginPw" autocomplete="current-password" placeholder="Password" style="width:100%;padding:12px 14px;font-size:16px;border-radius:10px;border:1px solid var(--border,#333);background:var(--surface,#16161c);color:var(--text,#fff);text-align:center;outline:none">'
+    +'<div id="acLoginErr" style="min-height:18px;margin-top:8px;font-size:12px;color:#ff6b6b"></div>'
+    +'<button type="submit" style="width:100%;margin-top:4px;padding:12px;font-size:15px;font-weight:600;border-radius:10px;border:0;background:var(--accent,#5b8cff);color:#fff;cursor:pointer">Unlock</button>'
+    +'</form>';
+  document.body.appendChild(back);
+  var form=back.querySelector('form');
+  var pw=back.querySelector('#acLoginPw');
+  var err=back.querySelector('#acLoginErr');
+  setTimeout(function(){pw.focus()},60);
+  form.onsubmit=function(e){
+    e.preventDefault();
+    err.textContent='';
+    var x=new XMLHttpRequest();
+    x.open('POST','/api/auth/login',true);
+    x.setRequestHeader('Content-Type','application/json');
+    x.onload=function(){
+      if(x.status>=200&&x.status<300){location.reload();return}
+      err.textContent=x.status===429?'Too many attempts. Try again shortly.':'Wrong password';
+      pw.value='';pw.focus();
+    };
+    x.onerror=function(){err.textContent='Connection error'};
+    x.send(JSON.stringify({password:pw.value}));
+  };
+}
+
+function acCheckAuth(){
+  acJSON('GET','/api/auth/state',null,function(code,s){
+    if(code>=200&&code<300&&s.required&&!s.authed)acShowLogin();
+  });
+}
+
+var acShareModal=null;
+function acShareStatus(d){
+  var st=d.status||{};
+  var h='<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">';
+  h+='<div style="font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px">Status</div>';
+  if(!d.frpcPresent){
+    h+='<div style="font-size:13px;color:#ff6b6b;line-height:1.5">frpc.exe was not found next to the program. Put it in the assets folder to enable sharing.</div>';
+  }else if(st.running&&st.online){
+    h+='<div style="font-size:13px;color:#4ade80">Online &middot; up '+escapeHtml(st.uptime||'a moment')+'</div>';
+    if(st.url){
+      h+='<div style="margin-top:10px;display:flex;gap:8px;align-items:center">';
+      h+='<input class="modal-input" readonly value="'+escapeAttr(st.url)+'" style="flex:1;font-size:13px">';
+      h+='<button class="btn-ghost" id="acCopy">Copy</button></div>';
+      h+='<div style="font-size:12px;color:var(--text-faint);margin-top:8px">Share this link and the password with whoever should listen.</div>';
+    }
+    h+='<button class="btn-ghost" id="acToggle" style="margin-top:12px">Stop sharing</button>';
+  }else if(st.running){
+    h+='<div style="font-size:13px;color:#fbbf24">Connecting to the relay...</div>';
+    if(st.log)h+='<div style="font-size:11px;color:var(--text-faint);margin-top:6px;word-break:break-word">'+escapeHtml(st.log)+'</div>';
+    h+='<button class="btn-ghost" id="acToggle" style="margin-top:12px">Stop</button>';
+  }else{
+    h+='<div style="font-size:13px;color:var(--text-faint)">Offline</div>';
+    if(st.error)h+='<div style="font-size:11px;color:#ff6b6b;margin-top:6px;word-break:break-word">'+escapeHtml(st.error)+'</div>';
+    if(d.frpcPresent)h+='<button class="btn-ghost" id="acToggle" style="margin-top:12px">Go online</button>';
+  }
+  h+='</div>';
+  return h;
+}
+
+function acRenderShare(d){
+  var sub=d.subdomain||'';
+  var h='<div style="font-size:12px;color:var(--text-faint);line-height:1.55">Give this library a public address so other people can listen. You need the relay details from whoever runs the server.</div>';
+  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Relay server</div>';
+  h+='<input type="text" id="acServer" class="modal-input" value="'+escapeAttr(d.server||'')+'" placeholder="relay.example.com" autocomplete="off">';
+  h+='<div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Relay token</div>';
+  h+='<input type="password" id="acToken" class="modal-input" value="" placeholder="'+(d.tokenSet?'saved - type to replace':'paste the token')+'" autocomplete="off">';
+  h+='<div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Subdomain</div>';
+  h+='<input type="text" id="acSub" class="modal-input" value="'+escapeAttr(sub)+'" placeholder="yourname" autocomplete="off">';
+  h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Lowercase letters, numbers and dashes. The link will be '+escapeHtml((sub||'yourname')+'.audiocove.space')+'</div>';
+  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Share password</div>';
+  h+='<input type="text" id="acPw" class="modal-input" value="" placeholder="'+(d.passwordSet?'set - type to replace':'choose a password')+'" autocomplete="off">';
+  h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Visitors from the internet must enter this. Devices on your own network are never asked.</div>';
+  h+=acShareStatus(d);
+
+  if(acShareModal)acShareModal.remove();
+  acShareModal=openModal('Share online',h,'Save','btn-play',function(close,okb){
+    var server=acVal('acServer'),sub2=acVal('acSub').toLowerCase(),tok=acVal('acToken'),pw=acVal('acPw');
+    if(!server){showToast('Enter the relay server');return false}
+    if(!sub2){showToast('Enter a subdomain');return false}
+    setSavingBtn(okb,true);
+    acJSON('PUT','/api/tunnel/config',{server:server,token:tok,sub:sub2,password:pw,passwordSet:pw.length>0},function(code,resp){
+      setSavingBtn(okb,false,'Save');
+      if(code>=200&&code<300){showToast('Saved');acRefreshShare()}
+      else showToast((resp&&resp.message)||'Could not save');
+    });
+    return false;
+  },'#acSub');
+
+  var tg=acShareModal.querySelector('#acToggle');
+  if(tg)tg.onclick=function(){
+    var stopping=(d.status&&d.status.running);
+    tg.disabled=true;
+    acJSON('POST',stopping?'/api/tunnel/stop':'/api/tunnel/start',null,function(code,resp){
+      tg.disabled=false;
+      if(code>=200&&code<300){
+        showToast(stopping?'Sharing stopped':'Connecting...');
+        setTimeout(acRefreshShare,1000);
+        setTimeout(acRefreshShare,2600);
+      }else{
+        showToast((resp&&resp.message)||'Could not change sharing');
+      }
+    });
+  };
+  var cp=acShareModal.querySelector('#acCopy');
+  if(cp)cp.onclick=function(){
+    var inp=acShareModal.querySelector('input[readonly]');
+    if(!inp)return;
+    inp.select();
+    var done=false;
+    try{done=document.execCommand('copy')}catch(e){}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(inp.value).then(function(){showToast('Link copied')},function(){showToast(done?'Link copied':'Copy the link manually')});
+    }else{
+      showToast(done?'Link copied':'Copy the link manually');
+    }
+  };
+}
+
+function acRefreshShare(){
+  acJSON('GET','/api/tunnel/status',null,function(code,d){
+    if(code>=200&&code<300)acRenderShare(d);
+  });
+}
+
+function acOpenShare(){
+  acJSON('GET','/api/tunnel/status',null,function(code,d){
+    if(code>=200&&code<300)acRenderShare(d);
+    else showToast((d&&d.message)||'Connection error');
+  });
+}
+
+document.addEventListener('click',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('#shareOnlineBtn'))acOpenShare();
+});
+acCheckAuth();
 window.onload=init;
 </script></body></html>`
