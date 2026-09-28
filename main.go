@@ -1046,8 +1046,27 @@ func authClearFailures(ip string) {
 	failMu.Unlock()
 }
 
+// isSecureRequest decides whether to mark the session cookie Secure.
+//
+// The app is only reachable through the relay, and frp overwrites
+// X-Forwarded-Proto with "http" (it sees the plain-HTTP hop from nginx to
+// frpc), so the visitor's real scheme cannot be recovered from that header.
+// Anything arriving with forwarding headers therefore came in through
+// nginx, which only ever terminates TLS for this site, so it is treated as
+// HTTPS. If the relay is ever exposed without TLS, this assumption must be
+// revisited along with it.
 func isSecureRequest(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if r.TLS != nil {
+		return true
+	}
+	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	// A header owned by nginx rather than frp, if it is ever configured.
+	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto-Original"), "https") {
+		return true
+	}
+	return r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
 }
 
 // authMiddleware guards the library for internet visitors. It runs outside the
@@ -1774,23 +1793,6 @@ ensureFirewallRule()
 	// an orphan holding the subdomain on the relay.
 	defer tunnel.Stop()
 
-	// Reconnect to the relay if the user left sharing switched on.
-	// Deliberately not fatal: a bad token or an unreachable relay should
-	// still leave the local server fully usable.
-	{
-		snap := cfgSnapshot()
-		if snap.TunnelEnabled && snap.TunnelServer != "" && snap.TunnelToken != "" && snap.TunnelSub != "" && snap.SharePassword != "" {
-			go func() {
-				time.Sleep(500 * time.Millisecond)
-				if err := tunnel.Start(snap.TunnelServer, snap.TunnelToken, snap.TunnelSub, cfg.Port); err != nil {
-					log.Printf("remote access did not start: %v", err)
-					return
-				}
-				log.Printf("remote access starting for %s.%s", snap.TunnelSub, frpBaseDomain)
-			}()
-		}
-	}
-
 	cfgMu.Lock()
 	cfg = loadConfig()
 	cfgMu.Unlock()
@@ -1814,6 +1816,24 @@ ensureFirewallRule()
 	}
 	if cfg != before {
 		saveConfig()
+	}
+
+	// Reconnect to the relay if the user left sharing switched on. Must come
+	// after the config is loaded, and is deliberately not fatal: an
+	// unreachable relay or a bad token should still leave the local server
+	// fully usable.
+	{
+		snap := cfgSnapshot()
+		if snap.TunnelEnabled && snap.TunnelServer != "" && snap.TunnelToken != "" && snap.TunnelSub != "" && snap.SharePassword != "" {
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				if err := tunnel.Start(snap.TunnelServer, snap.TunnelToken, snap.TunnelSub, snap.Port); err != nil {
+					log.Printf("remote access did not start: %v", err)
+					return
+				}
+				log.Printf("remote access starting for %s.%s", snap.TunnelSub, frpBaseDomain)
+			}()
+		}
 	}
 	if !restarted && anotherInstanceRunning() {
 		log.Printf("another instance is already running; showing notice instead of starting a second server")
