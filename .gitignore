@@ -1,0 +1,15 @@
+# build output
+/audiocove-server.exe
+/audiocove-check.exe
+
+# runtime state
+/audiocove-server.log
+/audiocove-config.json
+
+# default music folder
+/music/
+
+# third-party binaries bundled for remote access
+/assets/frpc.exe
+/assets/frpc
+/bin/
