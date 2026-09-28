@@ -1,6 +1,7 @@
 ﻿package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -716,6 +717,171 @@ func runHidden(name string, args ...string) (string, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// --- remote access ---------------------------------------------------------
+//
+// The app owns one frpc child process. It is started hidden and reaped on
+// exit, because an orphan would keep holding the subdomain on the relay after
+// the server process is gone.
+
+const frpRelayPort = 7000
+const frpBaseDomain = "audiocove.space"
+
+type tunnelService struct {
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	sub       string
+	started   time.Time
+	online    bool
+	lastError string
+	logTail   string
+}
+
+var tunnel = &tunnelService{}
+
+// frpcPath prefers the copy shipped beside the executable, then PATH.
+func frpcPath() string {
+	if exe, err := os.Executable(); err == nil {
+		cand := filepath.Join(filepath.Dir(exe), "assets", "frpc.exe")
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand
+		}
+	}
+	if p, err := exec.LookPath("frpc"); err == nil {
+		return p
+	}
+	return ""
+}
+
+func renderFrpcConfig(server, token, sub string, port int) string {
+	return fmt.Sprintf("serverAddr = %q\nserverPort = %d\nauth.token = %q\n\n[[proxies]]\nname = %q\ntype = \"http\"\nsubdomain = %q\nlocalIP = \"127.0.0.1\"\nlocalPort = %d\n",
+		server, frpRelayPort, token, sub, sub, port)
+}
+
+func (t *tunnelService) aliveLocked() bool {
+	return t.cmd != nil && t.cmd.ProcessState == nil
+}
+
+func (t *tunnelService) Start(server, token, sub string, port int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.aliveLocked() {
+		return fmt.Errorf("tunnel is already running")
+	}
+	exe := frpcPath()
+	if exe == "" {
+		return fmt.Errorf("frpc.exe not found; put it in the assets folder next to audiocove-server.exe")
+	}
+	dir := filepath.Join(os.TempDir(), "audiocove-frpc")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	cfgFile := filepath.Join(dir, "frpc.toml")
+	// 0600: the file holds the relay token.
+	if err := os.WriteFile(cfgFile, []byte(renderFrpcConfig(server, token, sub, port)), 0600); err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, "-c", cfgFile)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("could not launch frpc: %w", err)
+	}
+	t.cmd = cmd
+	t.sub = sub
+	t.started = time.Now()
+	t.online = false
+	t.lastError = ""
+	t.logTail = ""
+	go t.watch(stdout)
+	return nil
+}
+
+// watch reads frpc's log to decide when the proxy is genuinely online. The
+// process can start and still fail auth, so "running" is not "online".
+func (t *tunnelService) watch(r io.ReadCloser) {
+	defer func() {
+		_ = r.Close()
+		// Reap the child here so Stop never has to double-Wait.
+		var cmd *exec.Cmd
+		t.mu.Lock()
+		cmd = t.cmd
+		t.cmd = nil
+		t.online = false
+		if cmd != nil && cmd.ProcessState != nil {
+			t.lastError = "frpc exited: " + cmd.ProcessState.String()
+		}
+		t.mu.Unlock()
+		if cmd != nil {
+			_ = cmd.Wait()
+		}
+	}()
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := sc.Text()
+		log.Printf("frpc: %s", line)
+		low := strings.ToLower(line)
+		t.mu.Lock()
+		t.logTail = line
+		switch {
+		case strings.Contains(low, "start proxy success"):
+			t.online = true
+			t.lastError = ""
+		case strings.Contains(low, "login to server success"):
+			// Connected, but the subdomain is not serving yet.
+		case strings.Contains(low, "authorization failed"),
+			strings.Contains(low, "invalid token"),
+			strings.Contains(low, "port not allowed"):
+			t.online = false
+			t.lastError = "relay refused the connection: " + line
+		case strings.Contains(low, "error"):
+			t.online = false
+			t.lastError = line
+		}
+		t.mu.Unlock()
+	}
+}
+
+// Stop kills frpc. The watch goroutine reaps it and clears state.
+func (t *tunnelService) Stop() {
+	t.mu.Lock()
+	cmd := t.cmd
+	t.online = false
+	t.mu.Unlock()
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		log.Printf("frpc kill: %v", err)
+	}
+}
+
+func (t *tunnelService) Status() map[string]any {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	running := t.aliveLocked()
+	up := ""
+	if running && !t.started.IsZero() {
+		up = time.Since(t.started).Truncate(time.Second).String()
+	}
+	public := ""
+	if running && t.sub != "" {
+		public = "https://" + t.sub + "." + frpBaseDomain
+	}
+	return map[string]any{
+		"running":   running,
+		"online":    t.online,
+		"subdomain": t.sub,
+		"url":       public,
+		"uptime":    up,
+		"error":     t.lastError,
+		"log":       t.logTail,
+	}
 }
 
 func firewallStatus(port string) string {
