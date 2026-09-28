@@ -477,6 +477,55 @@ type AppConfig struct {
 	Port           int    `json:"port"`
 	StopOnClose    bool   `json:"stopOnClose"`
 	AllowDownloads bool   `json:"allowDownloads"`
+
+	// Remote access. TunnelServer and TunnelToken are the operator's relay
+	// details, supplied to each user out of band. NOTE: frp uses a single
+	// shared token, so until a provisioning service issues per-user
+	// credentials, a user can change their subdomain to any other one.
+	TunnelServer   string `json:"tunnelServer"`
+	TunnelToken    string `json:"tunnelToken"`
+	TunnelSub      string `json:"tunnelSub"`
+	TunnelEnabled  bool   `json:"tunnelEnabled"`
+
+	// Protects the library from the public internet. LAN and loopback are
+	// exempt, so household devices are never asked for it.
+	SharePassword string `json:"sharePassword"`
+}
+
+var cfgMu sync.RWMutex
+var cfg AppConfig
+
+// cfgSnapshot returns a copy of the config so callers read it without
+// racing the /api/config writer.
+func cfgSnapshot() AppConfig {
+	cfgMu.RLock()
+	defer cfgMu.RUnlock()
+	return cfg
+}
+
+func setSharePassword(pw string) {
+	cfgMu.Lock()
+	cfg.SharePassword = pw
+	cfgMu.Unlock()
+}
+
+func setTunnelFields(server, token, sub string, enabled bool) {
+	cfgMu.Lock()
+	cfg.TunnelServer = server
+	cfg.TunnelToken = token
+	cfg.TunnelSub = sub
+	cfg.TunnelEnabled = enabled
+	cfgMu.Unlock()
+}
+
+var subdomainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func sanitizeSubdomain(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !subdomainRe.MatchString(s) {
+		return "", false
+	}
+	return s, true
 }
 
 func configPath() string {
@@ -509,7 +558,11 @@ func loadConfig() AppConfig {
 	return c
 }
 
-func saveConfig(c AppConfig) {
+// saveConfig snapshots cfg under the lock and writes it to disk.
+func saveConfig() {
+	cfgMu.RLock()
+	c := cfg
+	cfgMu.RUnlock()
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return
@@ -1351,7 +1404,9 @@ func main() {
 ensureFirewallRule()
 	keepSystemAwake()
 
-	cfg := loadConfig()
+	cfgMu.Lock()
+	cfg = loadConfig()
+	cfgMu.Unlock()
 	before := cfg
 	if cfg.Name == "" {
 		cfg.Name = "Audiocove"
@@ -1371,7 +1426,7 @@ ensureFirewallRule()
 		cfg.MusicDir = musicDir
 	}
 	if cfg != before {
-		saveConfig(cfg)
+		saveConfig()
 	}
 	if !restarted && anotherInstanceRunning() {
 		log.Printf("another instance is already running; showing notice instead of starting a second server")
@@ -1558,18 +1613,19 @@ ensureFirewallRule()
 			http.Error(w, "Settings are only available on the server machine", http.StatusForbidden)
 			return
 		}
-		switch r.Method {
-		case http.MethodGet:
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": library.getDir(), "name": cfg.Name, "port": cfg.Port, "stopOnClose": cfg.StopOnClose, "allowDownloads": cfg.AllowDownloads, "connections": connCount()})
-		case http.MethodPut:
-			var req struct {
-				MusicDir       string `json:"musicDir"`
-				Name           string `json:"name"`
-				Port           int    `json:"port"`
-				StopOnClose    *bool  `json:"stopOnClose"`
-				AllowDownloads *bool  `json:"allowDownloads"`
-			}
+	switch r.Method {
+	case http.MethodGet:
+		snap := cfgSnapshot()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": library.getDir(), "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "connections": connCount()})
+	case http.MethodPut:
+		var req struct {
+			MusicDir       string `json:"musicDir"`
+			Name           string `json:"name"`
+			Port           int    `json:"port"`
+			StopOnClose    *bool  `json:"stopOnClose"`
+			AllowDownloads *bool  `json:"allowDownloads"`
+		}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
@@ -1590,27 +1646,31 @@ ensureFirewallRule()
 					return
 				}
 			}
-			if name := strings.TrimSpace(req.Name); name != "" {
-				cfg.Name = name
+		cfgMu.Lock()
+		if name := strings.TrimSpace(req.Name); name != "" {
+			cfg.Name = name
+		}
+		if req.Port > 0 && req.Port <= 65535 {
+			cfg.Port = req.Port
+		}
+		if req.StopOnClose != nil {
+			cfg.StopOnClose = *req.StopOnClose
+		}
+		if req.AllowDownloads != nil {
+			cfg.AllowDownloads = *req.AllowDownloads
+		}
+		cfg.MusicDir = abs
+		snap := cfg
+		cfgMu.Unlock()
+
+		go func() {
+			if err := library.rescanDir(abs); err != nil {
+				log.Printf("rescan after settings save: %v", err)
 			}
-			if req.Port > 0 && req.Port <= 65535 {
-				cfg.Port = req.Port
-			}
-			if req.StopOnClose != nil {
-				cfg.StopOnClose = *req.StopOnClose
-			}
-			if req.AllowDownloads != nil {
-				cfg.AllowDownloads = *req.AllowDownloads
-			}
-			cfg.MusicDir = abs
-			go func() {
-				if err := library.rescanDir(abs); err != nil {
-					log.Printf("rescan after settings save: %v", err)
-				}
-			}()
-			saveConfig(cfg)
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": cfg.MusicDir, "name": cfg.Name, "port": cfg.Port, "stopOnClose": cfg.StopOnClose, "allowDownloads": cfg.AllowDownloads, "trackCount": len(library.getTracks())})
+		}()
+		saveConfig()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": snap.MusicDir, "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "trackCount": len(library.getTracks())})
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
