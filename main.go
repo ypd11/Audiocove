@@ -3,7 +3,11 @@
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -728,6 +732,8 @@ func runHidden(name string, args ...string) (string, error) {
 const frpRelayPort = 7000
 const frpBaseDomain = "audiocove.space"
 
+var appTemplate *template.Template
+
 type tunnelService struct {
 	mu        sync.Mutex
 	cmd       *exec.Cmd
@@ -882,6 +888,192 @@ func (t *tunnelService) Status() map[string]any {
 		"error":     t.lastError,
 		"log":       t.logTail,
 	}
+}
+
+// --- share password --------------------------------------------------------
+//
+// One password guards everything reachable from the internet: the page, the
+// song list, artwork, lyrics and the audio stream itself. The server's own
+// machine and the household LAN are exempt, so the TV and phones are not
+// asked every time.
+
+const sessionCookie = "ac_session"
+const sessionTTL = 30 * 24 * time.Hour
+
+var (
+	sessionMu sync.Mutex
+	sessions  = map[string]time.Time{} // sha256(token) -> expiry
+)
+
+// requiresPassword reports whether a request arrived from outside the house.
+// Through the relay, frpc connects from loopback, so the forwarding headers
+// nginx adds are the only trustworthy signal that this is an internet
+// visitor. A desktop or LAN request has none, and a private source IP.
+func requiresPassword(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("X-Real-IP") != "" {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil {
+		return true // unknown source: treat as remote
+	}
+	return !ip.IsLoopback() && !privateIP(ip)
+}
+
+func requestIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		if i := strings.IndexByte(xff, ','); i > 0 {
+			xff = xff[:i]
+		}
+		if ip := net.ParseIP(strings.TrimSpace(xff)); ip != nil {
+			return ip.String()
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return host
+}
+
+func hashToken(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
+func newSession() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	tok := base64.RawURLEncoding.EncodeToString(raw)
+	sessionMu.Lock()
+	sessions[hashToken(tok)] = time.Now().Add(sessionTTL)
+	sessionMu.Unlock()
+	return tok, nil
+}
+
+func validSession(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	h := hashToken(tok)
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+	exp, ok := sessions[h]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(sessions, h)
+		return false
+	}
+	sessions[h] = time.Now().Add(sessionTTL) // sliding expiry
+	return true
+}
+
+func dropSession(tok string) {
+	if tok == "" {
+		return
+	}
+	sessionMu.Lock()
+	delete(sessions, hashToken(tok))
+	sessionMu.Unlock()
+}
+
+// failed logins are counted per source so the password cannot be ground down.
+var (
+	failMu    sync.Mutex
+	failures  = map[string]*failRecord{}
+	lockAfter = 5
+)
+
+type failRecord struct {
+	count int
+	until time.Time
+}
+
+func authLockedOut(ip string) bool {
+	failMu.Lock()
+	defer failMu.Unlock()
+	rec, ok := failures[ip]
+	if !ok {
+		return false
+	}
+	if rec.until.IsZero() {
+		return false
+	}
+	if time.Now().After(rec.until) {
+		rec.count, rec.until = 0, time.Time{}
+		return false
+	}
+	return true
+}
+
+func authRecordFailure(ip string) {
+	failMu.Lock()
+	defer failMu.Unlock()
+	rec, ok := failures[ip]
+	if !ok {
+		rec = &failRecord{}
+		failures[ip] = rec
+	}
+	rec.count++
+	if rec.count >= lockAfter {
+		// 5s, 10s, 20s ... capped at 5 minutes.
+		d := 5 * time.Second << (rec.count - lockAfter)
+		if d > 5*time.Minute {
+			d = 5 * time.Minute
+		}
+		rec.until = time.Now().Add(d)
+	}
+}
+
+func authClearFailures(ip string) {
+	failMu.Lock()
+	delete(failures, ip)
+	failMu.Unlock()
+}
+
+func isSecureRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// authMiddleware guards the library for internet visitors. It runs outside the
+// isLocal checks, so admin routes stay local-only and content stays gated.
+func authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		snap := cfgSnapshot()
+		if snap.SharePassword == "" || !requiresPassword(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/auth/login", "/api/auth/logout", "/api/auth/state":
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie(sessionCookie); err == nil && validSession(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The SPA knows how to show a login screen, so hand it the shell and
+		// let the page ask for the password.
+		if r.URL.Path == "/" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			if err := appTemplate.Execute(w, nil); err != nil {
+				log.Printf("template: %v", err)
+			}
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Session realm="Audiocove"`)
+		http.Error(w, "password required", http.StatusUnauthorized)
+	})
 }
 
 func firewallStatus(port string) string {
@@ -1606,7 +1798,7 @@ ensureFirewallRule()
 	startLibraryWatcher(library)
 	go partyAutoStop()
 
-	appTemplate := template.Must(template.New("app").Parse(appHTML))
+	appTemplate = template.Must(template.New("app").Parse(appHTML))
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/audio/", func(w http.ResponseWriter, r *http.Request) {
@@ -1931,6 +2123,200 @@ ensureFirewallRule()
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	// --- share password ----------------------------------------------------
+	//
+	// Deliberately not isLocal-gated: this is the one set of endpoints an
+	// internet visitor has to be able to reach.
+
+	mux.HandleFunc("/api/auth/state", func(w http.ResponseWriter, r *http.Request) {
+		snap := cfgSnapshot()
+		required := snap.SharePassword != "" && requiresPassword(r)
+		authed := false
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			authed = validSession(c.Value)
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{"required": required, "authed": authed, "ok": !required || authed})
+	})
+
+	mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		snap := cfgSnapshot()
+		if snap.SharePassword == "" || !requiresPassword(r) {
+			// Nothing to check: no password set, or a trusted local caller.
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "required": false})
+			return
+		}
+		ip := requestIP(r)
+		if authLockedOut(ip) {
+			http.Error(w, "too many attempts, try again shortly", http.StatusTooManyRequests)
+			return
+		}
+		var req struct {
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(req.Password), []byte(snap.SharePassword)) != 1 {
+			authRecordFailure(ip)
+			http.Error(w, "wrong password", http.StatusUnauthorized)
+			return
+		}
+		authClearFailures(ip)
+		tok, err := newSession()
+		if err != nil {
+			http.Error(w, "could not start session", http.StatusInternalServerError)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     sessionCookie,
+			Value:    tok,
+			Path:     "/",
+			HttpOnly: true, // not readable from JS: XSS cannot exfiltrate it
+			Secure:   isSecureRequest(r),
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   int(sessionTTL.Seconds()),
+		})
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "required": true})
+	})
+
+	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			dropSession(c.Value)
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     sessionCookie,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   isSecureRequest(r),
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   -1,
+		})
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	// --- remote access (operator only) -----------------------------------
+	//
+	// Everything here is isLocal-gated. The password gate protects content;
+	// these routes change how the server reaches the internet, so they are
+	// never reachable from the tunnel.
+
+	mux.HandleFunc("/api/tunnel/status", func(w http.ResponseWriter, r *http.Request) {
+		if !isLocal(r) {
+			http.Error(w, "", http.StatusForbidden)
+			return
+		}
+		snap := cfgSnapshot()
+		st := tunnel.Status()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":         st,
+			"server":         snap.TunnelServer,
+			"tokenSet":       snap.TunnelToken != "",
+			"subdomain":      snap.TunnelSub,
+			"passwordSet":    snap.SharePassword != "",
+			"passwordNeeded": snap.SharePassword != "",
+			"frpcPresent":    frpcPath() != "",
+		})
+	})
+
+	mux.HandleFunc("/api/tunnel/config", func(w http.ResponseWriter, r *http.Request) {
+		if !isLocal(r) {
+			http.Error(w, "", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPut {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Server   string `json:"server"`
+			Token    string `json:"token"`
+			Sub      string `json:"sub"`
+			Password string `json:"password"`
+			// PasswordSet distinguishes "leave unchanged" from "clear it".
+			PasswordSet *bool `json:"passwordSet"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		server := strings.TrimSpace(req.Server)
+		token := strings.TrimSpace(req.Token)
+		sub, subOK := sanitizeSubdomain(req.Sub)
+		if server == "" || token == "" {
+			http.Error(w, "relay server and token are required", http.StatusBadRequest)
+			return
+		}
+		if !subOK {
+			http.Error(w, "subdomain must be 1-63 chars of a-z, 0-9 and dashes", http.StatusBadRequest)
+			return
+		}
+		if req.PasswordSet != nil {
+			setSharePassword(strings.TrimSpace(req.Password))
+		}
+		setTunnelFields(server, token, sub, cfgSnapshot().TunnelEnabled)
+		saveConfig()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": sub})
+	})
+
+	mux.HandleFunc("/api/tunnel/start", func(w http.ResponseWriter, r *http.Request) {
+		if !isLocal(r) {
+			http.Error(w, "", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		snap := cfgSnapshot()
+		if frpcPath() == "" {
+			http.Error(w, "frpc.exe not found; put it in the assets folder next to audiocove-server.exe", http.StatusPreconditionFailed)
+			return
+		}
+		// Never publish an open library.
+		if snap.SharePassword == "" {
+			http.Error(w, "set a share password before going online, otherwise your library is public", http.StatusPreconditionFailed)
+			return
+		}
+		if snap.TunnelServer == "" || snap.TunnelToken == "" || snap.TunnelSub == "" {
+			http.Error(w, "save the relay server, token and subdomain first", http.StatusPreconditionFailed)
+			return
+		}
+		if err := tunnel.Start(snap.TunnelServer, snap.TunnelToken, snap.TunnelSub, cfg.Port); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": snap.TunnelSub})
+	})
+
+	mux.HandleFunc("/api/tunnel/stop", func(w http.ResponseWriter, r *http.Request) {
+		if !isLocal(r) {
+			http.Error(w, "", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		tunnel.Stop()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
 	mux.HandleFunc("/api/conn/ping", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -2141,7 +2527,7 @@ ensureFirewallRule()
 		log.Fatal("could not bind a port: ", err)
 	}
 	server = &http.Server{
-		Handler:           loggingMiddleware(mux),
+		Handler:           loggingMiddleware(authMiddleware(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
