@@ -567,6 +567,14 @@ func loadConfig() AppConfig {
 			c.AllowDownloads = true
 		}
 	}
+	// The relay is preconfigured, so a fresh install has nothing to ask the
+	// user about. An explicit value in the config still wins.
+	if c.TunnelServer == "" {
+		c.TunnelServer = defaultRelayServer
+	}
+	if c.TunnelToken == "" {
+		c.TunnelToken = defaultRelayToken
+	}
 	return c
 }
 
@@ -738,6 +746,21 @@ func runHidden(name string, args ...string) (string, error) {
 
 const frpRelayPort = 7000
 const frpBaseDomain = "audiocove.space"
+
+// The relay is run by Audiocove and pre-configured in every build, so a user
+// only ever chooses a subdomain and a password. Both stay overridable in
+// audiocove-config.json for anyone running their own relay.
+//
+// SECURITY: the token ships inside the executable, so anyone who receives a
+// copy can read it and register further subdomains on the relay. That is
+// acceptable for a trusted, invitation-only audience, but it means a
+// subdomain is not identity: someone who extracts the token could claim
+// another user's name and receive that person's visitors. Fixing this
+// properly needs a per-user credential issued by a provisioning endpoint
+// rather than a shared token in the binary. The request path is already
+// isolated in tunnelService.Start so that swap is a local change.
+const defaultRelayServer = "66.154.104.66"
+const defaultRelayToken = "8b95a94193ee60e5c3945b83dea2aa99522cc50e8c32b4a9f637b320c5bd2ff6"
 
 var appTemplate *template.Template
 
@@ -3022,34 +3045,43 @@ function acShareStatus(d){
   return h;
 }
 
+function acNormSub(s){
+  return String(s||'').trim().toLowerCase().replace(/[^a-z0-9-]/g,'').replace(/^-+|-+$/g,'').slice(0,63);
+}
+
 function acRenderShare(d){
   var sub=d.subdomain||'';
-  var h='<div style="font-size:12px;color:var(--text-faint);line-height:1.55">Give this library a public address so other people can listen. You need the relay details from whoever runs the server.</div>';
-  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Relay server</div>';
-  h+='<input type="text" id="acServer" class="modal-input" value="'+escapeAttr(d.server||'')+'" placeholder="relay.example.com" autocomplete="off">';
-  h+='<div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Relay token</div>';
-  h+='<input type="password" id="acToken" class="modal-input" value="" placeholder="'+(d.tokenSet?'saved - type to replace':'paste the token')+'" autocomplete="off">';
-  h+='<div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Subdomain</div>';
-  h+='<input type="text" id="acSub" class="modal-input" value="'+escapeAttr(sub)+'" placeholder="yourname" autocomplete="off">';
-  h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Lowercase letters, numbers and dashes. The link will be '+escapeHtml((sub||'yourname')+'.audiocove.space')+'</div>';
-  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Share password</div>';
+  var h='<div style="font-size:12px;color:var(--text-faint);line-height:1.55">Pick a name and a password, and your library gets a public address. Visitors from the internet enter the password; your own devices do not need it.</div>';
+  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Your address</div>';
+  h+='<input type="text" id="acSub" class="modal-input" value="'+escapeAttr(sub)+'" placeholder="yourname" autocomplete="off" spellcheck="false">';
+  h+='<div id="acSubPreview" style="font-size:12px;color:var(--text-faint);margin-top:6px;word-break:break-all"></div>';
+  h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Password</div>';
   h+='<input type="text" id="acPw" class="modal-input" value="" placeholder="'+(d.passwordSet?'set - type to replace':'choose a password')+'" autocomplete="off">';
-  h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Visitors from the internet must enter this. Devices on your own network are never asked.</div>';
+  h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Anyone with the link needs this to listen.</div>';
   h+=acShareStatus(d);
 
   if(acShareModal)acShareModal.remove();
   acShareModal=openModal('Share online',h,'Save','btn-play',function(close,okb){
-    var server=acVal('acServer'),sub2=acVal('acSub').toLowerCase(),tok=acVal('acToken'),pw=acVal('acPw');
-    if(!server){showToast('Enter the relay server');return false}
-    if(!sub2){showToast('Enter a subdomain');return false}
+    var sub2=acNormSub(acVal('acSub')),pw=acVal('acPw');
+    if(!sub2){showToast('Enter a name for your address');return false}
     setSavingBtn(okb,true);
-    acJSON('PUT','/api/tunnel/config',{server:server,token:tok,sub:sub2,password:pw,passwordSet:pw.length>0},function(code,resp){
+    acJSON('PUT','/api/tunnel/config',{sub:sub2,password:pw,passwordSet:pw.length>0},function(code,resp){
       setSavingBtn(okb,false,'Save');
       if(code>=200&&code<300){showToast('Saved');acRefreshShare()}
       else showToast((resp&&resp.message)||'Could not save');
     });
     return false;
   },'#acSub');
+
+  var subIn=acShareModal.querySelector('#acSub');
+  var prev=acShareModal.querySelector('#acSubPreview');
+  function acPreview(){
+    var v=acNormSub(subIn.value);
+    prev.textContent=v?('https://'+v+'.audiocove.space'):'Lowercase letters, numbers and dashes.';
+    prev.style.color=v?'var(--accent)':'var(--text-faint)';
+  }
+  subIn.addEventListener('input',acPreview);
+  acPreview();
 
   var tg=acShareModal.querySelector('#acToggle');
   if(tg)tg.onclick=function(){
