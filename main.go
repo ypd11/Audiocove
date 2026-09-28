@@ -523,6 +523,13 @@ func setTunnelFields(server, token, sub string, enabled bool) {
 	cfgMu.Unlock()
 }
 
+func setTunnelEnabled(enabled bool) {
+	cfgMu.Lock()
+	cfg.TunnelEnabled = enabled
+	cfgMu.Unlock()
+	saveConfig()
+}
+
 var subdomainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func sanitizeSubdomain(s string) (string, bool) {
@@ -1762,6 +1769,28 @@ func main() {
 ensureFirewallRule()
 	keepSystemAwake()
 
+	// Every exit path below funnels through the end of main, so this is the
+	// one place that reliably reaps frpc. Without it a hard quit would leave
+	// an orphan holding the subdomain on the relay.
+	defer tunnel.Stop()
+
+	// Reconnect to the relay if the user left sharing switched on.
+	// Deliberately not fatal: a bad token or an unreachable relay should
+	// still leave the local server fully usable.
+	{
+		snap := cfgSnapshot()
+		if snap.TunnelEnabled && snap.TunnelServer != "" && snap.TunnelToken != "" && snap.TunnelSub != "" && snap.SharePassword != "" {
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				if err := tunnel.Start(snap.TunnelServer, snap.TunnelToken, snap.TunnelSub, cfg.Port); err != nil {
+					log.Printf("remote access did not start: %v", err)
+					return
+				}
+				log.Printf("remote access starting for %s.%s", snap.TunnelSub, frpBaseDomain)
+			}()
+		}
+	}
+
 	cfgMu.Lock()
 	cfg = loadConfig()
 	cfgMu.Unlock()
@@ -2308,6 +2337,8 @@ ensureFirewallRule()
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+		// Remember the choice so a restart or a relaunch comes back online.
+		setTunnelEnabled(true)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": snap.TunnelSub})
 	})
@@ -2322,6 +2353,7 @@ ensureFirewallRule()
 			return
 		}
 		tunnel.Stop()
+		setTunnelEnabled(false)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
@@ -2519,6 +2551,10 @@ ensureFirewallRule()
 		_, _ = io.WriteString(w, "ok")
 		go func() {
 			time.Sleep(200 * time.Millisecond)
+			// Release the subdomain before the new process starts, otherwise
+			// the replacement's frpc cannot claim it.
+			tunnel.Stop()
+			time.Sleep(200 * time.Millisecond)
 			if server != nil {
 				_ = server.Close()
 			}
@@ -2589,7 +2625,9 @@ ensureFirewallRule()
 		notifyStartup(cfg.Name, appURL, lanURLs(port))
 	}()
 	if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("server error: %v", err)
+		// Not log.Fatal: that calls os.Exit and skips the deferred
+		// tunnel.Stop(), orphaning frpc.
+		log.Printf("server error: %v", err)
 	}
 	select {
 	case <-restartDone:
