@@ -1,5 +1,6 @@
 # build output
 /audiocove-server.exe
+/audiocove-server.exe~
 /audiocove-check.exe
 
 # runtime state
