@@ -757,11 +757,15 @@ const defaultRelayToken = "8b95a94193ee60e5c3945b83dea2aa99522cc50e8c32b4a9f637b
 var appTemplate *template.Template
 
 type tunnelService struct {
-	mu        sync.Mutex
-	cmd       *exec.Cmd
-	sub       string
-	started   time.Time
-	online    bool
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	sub     string
+	started time.Time
+	online  bool
+	// takenName is set when the relay says this subdomain already belongs to
+	// someone else. It is terminal: we stop frpc rather than let it retry,
+	// and keep the message up until the host picks a different name.
+	takenName bool
 	lastError string
 	logTail   string
 }
@@ -824,6 +828,7 @@ func (t *tunnelService) Start(server, token, sub string, port int) error {
 	t.sub = sub
 	t.started = time.Now()
 	t.online = false
+	t.takenName = false
 	t.lastError = ""
 	t.logTail = ""
 	go t.watch(stdout)
@@ -841,7 +846,9 @@ func (t *tunnelService) watch(r io.ReadCloser) {
 		cmd = t.cmd
 		t.cmd = nil
 		t.online = false
-		if cmd != nil && cmd.ProcessState != nil {
+		// Do not bury the "name is taken" message under a generic exit
+		// note: we killed frpc on purpose to stop it retrying.
+		if cmd != nil && cmd.ProcessState != nil && !t.takenName {
 			t.lastError = "frpc exited: " + cmd.ProcessState.String()
 		}
 		t.mu.Unlock()
@@ -859,7 +866,21 @@ func (t *tunnelService) watch(r io.ReadCloser) {
 		switch {
 		case strings.Contains(low, "start proxy success"):
 			t.online = true
+			t.takenName = false
 			t.lastError = ""
+		case strings.Contains(low, "router config conflict"),
+			strings.Contains(low, "already exists"):
+			// The relay already routes this subdomain to somebody else.
+			// frpc would keep retrying every ~33s and would quietly take
+			// the name over the moment the other person goes offline, which
+			// would redirect their listeners to the wrong library with no
+			// warning. Treat it as final: stop frpc and ask for a new name.
+			t.online = false
+			t.takenName = true
+			t.lastError = "That name is already taken. Pick a different one, save it, then go online again."
+			t.mu.Unlock()
+			t.killFrpc()
+			return
 		case strings.Contains(low, "login to server success"):
 			// Connected, but the subdomain is not serving yet.
 		case strings.Contains(low, "authorization failed"),
@@ -872,6 +893,19 @@ func (t *tunnelService) watch(r io.ReadCloser) {
 			t.lastError = line
 		}
 		t.mu.Unlock()
+	}
+}
+
+// killFrpc stops the frpc child. It must not be called with t.mu held.
+func (t *tunnelService) killFrpc() {
+	t.mu.Lock()
+	cmd := t.cmd
+	t.mu.Unlock()
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		log.Printf("frpc kill: %v", err)
 	}
 }
 
@@ -908,6 +942,7 @@ func (t *tunnelService) Status() map[string]any {
 		"url":       public,
 		"uptime":    up,
 		"error":     t.lastError,
+		"nameTaken": t.takenName,
 		"log":       t.logTail,
 	}
 }
@@ -3018,6 +3053,9 @@ function acShareStatus(d){
     h+='<div style="font-size:13px;color:#fbbf24">Connecting to the relay...</div>';
     if(st.log)h+='<div style="font-size:11px;color:var(--text-faint);margin-top:6px;word-break:break-word">'+escapeHtml(st.log)+'</div>';
     h+='<button class="btn-ghost" id="acToggle" style="margin-top:12px">Stop</button>';
+  }else if(st.nameTaken){
+    h+='<div style="font-size:13px;color:#ff6b6b;line-height:1.5"><b>'+escapeHtml(st.subdomain||'That name')+'</b> is already taken. Only one person can hold an address at a time.</div>';
+    h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px;line-height:1.5">Someone else is already using it, so sharing was stopped rather than left retrying. Change the address above, press Save, then press Go online.</div>';
   }else{
     h+='<div style="font-size:13px;color:var(--text-faint)">Offline</div>';
     if(st.error)h+='<div style="font-size:11px;color:#ff6b6b;margin-top:6px;word-break:break-word">'+escapeHtml(st.error)+'</div>';

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -222,13 +223,82 @@ func TestAuthRateLimit(t *testing.T) {
 
 func TestTunnelStatusShape(t *testing.T) {
 	st := tunnel.Status()
-	for _, k := range []string{"running", "online", "subdomain", "url", "error"} {
+	for _, k := range []string{"running", "online", "subdomain", "url", "error", "nameTaken"} {
 		if _, ok := st[k]; !ok {
 			t.Errorf("status missing key %q", k)
 		}
 	}
 	if st["running"] != false {
 		t.Error("tunnel should not be running in tests")
+	}
+}
+
+// A taken subdomain must be terminal. frpc retries a conflicting name every
+// ~33s and would silently claim the address once the other user goes offline,
+// so watch has to latch the state instead of leaving it in "connecting".
+func TestTunnelTreatsTakenNameAsTerminal(t *testing.T) {
+	tc := &tunnelService{sub: "james"}
+	feed := strings.Join([]string{
+		"[I] login to server success, get run id [abc]",
+		"[W] [james] start error: router config conflict",
+		// A real frpc keeps talking after the conflict; none of it may
+		// flip the service back to online.
+		"[W] [james] start error: router config conflict",
+		"[W] [james] start error: router config conflict",
+	}, "\n")
+	tc.watch(io.NopCloser(strings.NewReader(feed)))
+
+	st := tc.Status()
+	if st["online"] != false {
+		t.Error("a taken name must never report online")
+	}
+	if st["nameTaken"] != true {
+		t.Error("nameTaken should be latched after a router config conflict")
+	}
+	msg, _ := st["error"].(string)
+	if !strings.Contains(msg, "already taken") {
+		t.Errorf("error should tell the host the name is taken, got %q", msg)
+	}
+	if !strings.Contains(msg, "different") {
+		t.Errorf("error should tell the host to pick another name, got %q", msg)
+	}
+	// The generic "frpc exited" note must not bury the explanation.
+	if strings.Contains(msg, "frpc exited") {
+		t.Errorf("generic exit note overwrote the name-taken message: %q", msg)
+	}
+}
+
+func TestTunnelGoesOnlineOnSuccess(t *testing.T) {
+	tc := &tunnelService{sub: "marcus"}
+	// Use a pipe so the stream stays open the way a live frpc process keeps
+	// it open; a finite reader hits EOF and the deferred cleanup would
+	// correctly report offline before we could observe the success.
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() { tc.watch(pr); close(done) }()
+
+	_, _ = pw.Write([]byte("[I] login to server success, get run id [abc]\n"))
+	_, _ = pw.Write([]byte("[I] [marcus] start proxy success\n"))
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if tc.Status()["online"] == true {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	st := tc.Status()
+	_ = pw.Close()
+	<-done
+
+	if st["online"] != true {
+		t.Error("start proxy success should mark the tunnel online")
+	}
+	if st["nameTaken"] != false {
+		t.Error("a successful registration must clear nameTaken")
+	}
+	if st["error"] != "" {
+		t.Errorf("a successful registration should clear the error, got %v", st["error"])
 	}
 }
 
