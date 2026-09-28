@@ -483,14 +483,14 @@ type AppConfig struct {
 	StopOnClose    bool   `json:"stopOnClose"`
 	AllowDownloads bool   `json:"allowDownloads"`
 
-	// Remote access. TunnelServer and TunnelToken are the operator's relay
-	// details, supplied to each user out of band. NOTE: frp uses a single
-	// shared token, so until a provisioning service issues per-user
-	// credentials, a user can change their subdomain to any other one.
-	TunnelServer   string `json:"tunnelServer"`
-	TunnelToken    string `json:"tunnelToken"`
-	TunnelSub      string `json:"tunnelSub"`
-	TunnelEnabled  bool   `json:"tunnelEnabled"`
+	// Remote access. TunnelServer and TunnelToken are preconfigured at build
+	// time (see defaultRelayServer/defaultRelayToken), so a user only ever
+	// chooses a subdomain and a password. NOTE: frp uses a single shared
+	// token, so a user who extracts it from the binary can claim another
+	// user's subdomain.
+	TunnelServer string `json:"tunnelServer"`
+	TunnelToken  string `json:"tunnelToken"`
+	TunnelSub    string `json:"tunnelSub"`
 
 	// Protects the library from the public internet. LAN and loopback are
 	// exempt, so household devices are never asked for it.
@@ -514,20 +514,12 @@ func setSharePassword(pw string) {
 	cfgMu.Unlock()
 }
 
-func setTunnelFields(server, token, sub string, enabled bool) {
+func setTunnelFields(server, token, sub string) {
 	cfgMu.Lock()
 	cfg.TunnelServer = server
 	cfg.TunnelToken = token
 	cfg.TunnelSub = sub
-	cfg.TunnelEnabled = enabled
 	cfgMu.Unlock()
-}
-
-func setTunnelEnabled(enabled bool) {
-	cfgMu.Lock()
-	cfg.TunnelEnabled = enabled
-	cfgMu.Unlock()
-	saveConfig()
 }
 
 var subdomainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -1841,23 +1833,10 @@ ensureFirewallRule()
 		saveConfig()
 	}
 
-	// Reconnect to the relay if the user left sharing switched on. Must come
-	// after the config is loaded, and is deliberately not fatal: an
-	// unreachable relay or a bad token should still leave the local server
-	// fully usable.
-	{
-		snap := cfgSnapshot()
-		if snap.TunnelEnabled && snap.TunnelServer != "" && snap.TunnelToken != "" && snap.TunnelSub != "" && snap.SharePassword != "" {
-			go func() {
-				time.Sleep(500 * time.Millisecond)
-				if err := tunnel.Start(snap.TunnelServer, snap.TunnelToken, snap.TunnelSub, snap.Port); err != nil {
-					log.Printf("remote access did not start: %v", err)
-					return
-				}
-				log.Printf("remote access starting for %s.%s", snap.TunnelSub, frpBaseDomain)
-			}()
-		}
-	}
+	// Sharing is deliberately never resumed here. A server that comes back
+	// up stays private until the owner presses "Go online" again, so a crash,
+	// a restart or a relaunch can never silently re-expose the library.
+
 	if !restarted && anotherInstanceRunning() {
 		log.Printf("another instance is already running; showing notice instead of starting a second server")
 		notifyAlreadyRunning(findRunningServerURL(cfg.Port), cfg.Name)
@@ -2347,7 +2326,7 @@ ensureFirewallRule()
 		if req.PasswordSet != nil {
 			setSharePassword(strings.TrimSpace(req.Password))
 		}
-		setTunnelFields(server, token, sub, cfgSnapshot().TunnelEnabled)
+		setTunnelFields(server, token, sub)
 		saveConfig()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": sub})
@@ -2380,8 +2359,6 @@ ensureFirewallRule()
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		// Remember the choice so a restart or a relaunch comes back online.
-		setTunnelEnabled(true)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": snap.TunnelSub})
 	})
@@ -2396,7 +2373,6 @@ ensureFirewallRule()
 			return
 		}
 		tunnel.Stop()
-		setTunnelEnabled(false)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
@@ -2906,8 +2882,14 @@ function waitForDown(url,onDown,onTimeout){var attempts=0,ended=false;function t
 function showOverlay(title,sub){var o=document.getElementById('overlay');if(!o){o=document.createElement('div');o.id='overlay';o.className='overlay';document.body.appendChild(o)}o.innerHTML='<div class="overlay-spin"></div><div class="overlay-title">'+title+'</div>'+(sub?'<div class="overlay-sub">'+sub+'</div>':'')}
 function clearOverlay(){var o=document.getElementById('overlay');if(o)o.remove()}
 function execRestart(targetPort){var np=targetPort&&targetPort!==(Number(location.port)||8085);showOverlay('Restarting server...',np?'Opening the new address in a new tab...':'The page will reload automatically.');var freshTab=null;if(np){try{freshTab=window.open('about:blank','_blank');if(freshTab)freshTab.opener=null}catch(e){freshTab=null}}var s=new XMLHttpRequest();s.open('POST','/api/restart',true);s.send();var url=np?(location.protocol+'//'+location.hostname+':'+targetPort):location.origin;waitForAny([url],function(u){if(np){if(freshTab){try{freshTab.location.href=u;showOverlay('Restarted on the new port','The new address opened in a new tab. This tab can now be closed.');setTimeout(function(){try{window.close()}catch(e){}},500)}catch(e){window.location.href=u}}else{window.location.href=u}}else{window.location.href=u}},function(){clearOverlay();showToast('Server did not come back. Check the server log.')})}
-function execShutdown(){showOverlay('Shutting down...','Saving things and closing the server.');var s=new XMLHttpRequest();s.open('POST','/api/shutdown',true);s.send();waitForDown(location.origin,function(){document.body.innerHTML='<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-faint);text-align:center;background:var(--bg);z-index:300"><svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg><div style="font-size:15px">The server has been stopped.</div><div style="font-size:13px">You can close this tab now.</div></div>';setTimeout(function(){try{window.close()}catch(e){};location.href='about:blank'},900)},function(){clearOverlay();showToast('Server did not stop; try again.')})}
-function pushStream(){try{var es=new EventSource('/api/push');es.onmessage=function(e){var ev={};try{ev=JSON.parse(e.data)}catch(err){}if(ev.type==='shutdown')serverShutdownDialog()};es.onerror=function(){}}catch(e){}}
+// Set only on the machine that pressed "Shut down server". The shutdown
+// event is broadcast to every connected device over /api/push, and only the
+// owner's own tab already knows what happened, so it shows its own progress
+// view from execShutdown instead of the "the host turned off the server"
+// notice meant for listeners.
+var selfStoppedServer=false;
+function execShutdown(){selfStoppedServer=true;showOverlay('Shutting down...','Saving things and closing the server.');var s=new XMLHttpRequest();s.open('POST','/api/shutdown',true);s.send();waitForDown(location.origin,function(){document.body.innerHTML='<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-faint);text-align:center;background:var(--bg);z-index:300"><svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg><div style="font-size:15px">The server has been stopped.</div><div style="font-size:13px">You can close this tab now.</div></div>';setTimeout(function(){try{window.close()}catch(e){};location.href='about:blank'},900)},function(){clearOverlay();showToast('Server did not stop; try again.')})}
+function pushStream(){try{var es=new EventSource('/api/push');es.onmessage=function(e){var ev={};try{ev=JSON.parse(e.data)}catch(err){}if(ev.type==='shutdown'&&!selfStoppedServer)serverShutdownDialog()};es.onerror=function(){}}catch(e){}}
 function serverShutdownDialog(){if(document.getElementById('sdOverlay'))return;var o=document.createElement('div');o.id='sdOverlay';o.style.cssText='position:fixed;inset:0;z-index:1000;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-faint);text-align:center';o.innerHTML='<svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg><div style="font-size:17px;font-weight:700;color:var(--text)">Server stopped</div><div style="font-size:14px">The host turned off the server.</div><div style="font-size:13px">Playback has stopped. You can close this tab.</div>';document.body.appendChild(o)}
 function setupSeekSlider(){var sl=document.getElementById('seekSlider');paintRange(sl);sl.addEventListener('pointerdown',function(){isSeeking=true});sl.addEventListener('pointerup',function(){seekAudio();isSeeking=false});sl.addEventListener('change',function(){seekAudio();isSeeking=false});sl.addEventListener('input',function(){paintRange(sl);if(isFinite(audio.duration))document.getElementById('currTime').textContent=fmtTime((sl.value/100)*audio.duration)})}
 function syncTimeUI(){if(isSeeking||!isFinite(audio.duration)||audio.duration<=0)return;var sl=document.getElementById('seekSlider');sl.value=(audio.currentTime/audio.duration)*100;paintRange(sl);document.getElementById('currTime').textContent=fmtTime(audio.currentTime);document.getElementById('durTime').textContent=fmtTime(audio.duration);updateLyricHighlight()}
