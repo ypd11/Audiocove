@@ -1121,6 +1121,17 @@ func isSecureRequest(r *http.Request) bool {
 
 // authMiddleware guards the library for internet visitors. It runs outside the
 // isLocal checks, so admin routes stay local-only and content stays gated.
+// The password screen is styled like the rest of the app and shows the
+// icon, so the brand assets have to load before anyone has unlocked
+// anything. They are static images and expose no library data.
+func isBrandAsset(p string) bool {
+	switch p {
+	case "/favicon.ico", "/favicon.svg", "/manifest.json":
+		return true
+	}
+	return strings.HasPrefix(p, "/apple-touch-icon")
+}
+
 func authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		snap := cfgSnapshot()
@@ -1130,6 +1141,10 @@ func authMiddleware(next http.Handler) http.Handler {
 		}
 		switch r.URL.Path {
 		case "/api/auth/login", "/api/auth/logout", "/api/auth/state":
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isBrandAsset(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -2962,6 +2977,7 @@ function acShowLogin(){
   back.id='acLoginGate';
   back.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg,#0b0b0f);display:flex;align-items:center;justify-content:center;padding:24px';
   back.innerHTML='<form style="width:100%;max-width:330px;text-align:center">'
+    +'<div class="logo" style="width:56px;height:56px;margin:0 auto 16px"><img src="/favicon.ico" alt="Audiocove" draggable="false" style="width:100%;height:100%;object-fit:contain"></div>'
     +'<div style="font-size:24px;font-weight:600;color:var(--text,#fff);margin-bottom:6px">Audiocove</div>'
     +'<div style="font-size:13px;color:var(--text-faint,#888);margin-bottom:20px;line-height:1.5">This library is private.<br>Enter the password to listen.</div>'
     +'<input type="password" id="acLoginPw" autocomplete="current-password" placeholder="Password" style="width:100%;padding:12px 14px;font-size:16px;border-radius:10px;border:1px solid var(--border,#333);background:var(--surface,#16161c);color:var(--text,#fff);text-align:center;outline:none">'
