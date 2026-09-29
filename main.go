@@ -1675,56 +1675,9 @@ func servePartyStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const partyIdleTimeout = 5 * time.Minute
-
-func partyAutoStop() {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	idleSince := time.Time{}
-	for range ticker.C {
-		party.mu.Lock()
-		if !party.active {
-			idleSince = time.Time{}
-			party.mu.Unlock()
-			continue
-		}
-		listeners := 0
-		for c := range party.conns {
-			if c != party.owner {
-				listeners++
-			}
-		}
-		if listeners > 0 {
-			idleSince = time.Time{}
-			party.mu.Unlock()
-			continue
-		}
-		if idleSince.IsZero() {
-			idleSince = time.Now()
-			party.mu.Unlock()
-			continue
-		}
-		stop := time.Since(idleSince) >= partyIdleTimeout
-		var ev []byte
-		var conns []*partyConn
-		if stop {
-			party.active = false
-			party.playing = false
-			ev = partyEventLocked()
-			conns = make([]*partyConn, 0, len(party.conns))
-			for c := range party.conns {
-				conns = append(conns, c)
-			}
-		}
-		party.mu.Unlock()
-		if stop {
-			for _, c := range conns {
-				partySend(c, ev)
-			}
-			log.Printf("Listen party auto-stopped: no listeners for %v", partyIdleTimeout)
-		}
-	}
-}
+// A listen party now runs until the host stops it. It used to end by itself
+// after five minutes with nobody listening, which meant a host who set a
+// party going and stepped away came back to a silently finished party.
 
 func partySnapshot() map[string]any {
 	party.mu.Lock()
@@ -1882,7 +1835,6 @@ ensureFirewallRule()
 		log.Printf("initial library scan: %v", err)
 	}
 	startLibraryWatcher(library)
-	go partyAutoStop()
 
 	appTemplate = template.Must(template.New("app").Parse(appHTML))
 	mux := http.NewServeMux()
