@@ -812,11 +812,11 @@ func reapOrphanFrpc() {
 	ps := "$p = Get-CimInstance Win32_Process -Filter \"Name='frpc.exe'\" -ErrorAction SilentlyContinue | " +
 		"Where-Object { $_.CommandLine -and $_.CommandLine -like '*" + needle + "*' }; " +
 		"foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output $x.ProcessId }"
-	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps).Output()
+	out, err := runHidden("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps)
 	if err != nil {
 		return
 	}
-	for _, pid := range strings.Fields(string(out)) {
+	for _, pid := range strings.Fields(out) {
 		log.Printf("reaped orphaned frpc pid %s, it was still holding the subdomain on the relay", pid)
 	}
 }
@@ -1451,7 +1451,11 @@ func winToast(title, body, url string) {
 	script = strings.ReplaceAll(script, "BODY", xmlEscape(body))
 	script = strings.ReplaceAll(script, "URL", xmlEscape(url))
 	enc := base64.StdEncoding.EncodeToString(utf16LEBytes(script))
-	_ = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", enc).Start()
+	// -WindowStyle Hidden alone still lets a console window flash before the
+	// flag is applied, so ask the OS not to create one at all.
+	psCmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", enc)
+	psCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = psCmd.Start()
 }
 
 func notifyStartup(name, appURL string, lan []string) {
@@ -3097,9 +3101,9 @@ function acShareStatus(d){
   }else if(st.running&&st.online){
     h+='<div style="font-size:13px;color:#4ade80">Online &middot; up '+escapeHtml(st.uptime||'a moment')+'</div>';
     if(st.url){
-      h+='<div style="margin-top:10px;display:flex;gap:8px;align-items:center">';
-      h+='<input class="modal-input" readonly value="'+escapeAttr(st.url)+'" style="flex:1;font-size:13px">';
-      h+='<button class="btn-ghost" id="acCopy">Copy</button></div>';
+      h+='<div style="margin-top:10px;display:flex;gap:8px;align-items:stretch">';
+      h+='<input class="modal-input" readonly value="'+escapeAttr(st.url)+'" style="flex:1;font-size:13px;margin-top:0">';
+      h+='<button class="btn-ghost" id="acCopy" style="flex-shrink:0">Copy</button></div>';
       h+='<div style="font-size:12px;color:var(--text-faint);margin-top:8px">Share this link and the password with whoever should listen.</div>';
     }
     h+='<button class="btn-ghost" id="acToggle" style="margin-top:12px">Stop sharing</button>';
