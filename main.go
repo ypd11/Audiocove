@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"bufio"
@@ -606,7 +606,7 @@ var (
 	ole32    = syscall.NewLazyDLL("ole32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
-	procCreateMutexW = kernel32.NewProc("CreateMutexW")
+	procCreateMutexW         = kernel32.NewProc("CreateMutexW")
 	procSHBrowseForFolder    = shell32.NewProc("SHBrowseForFolderW")
 	procSHGetPathFromIDList  = shell32.NewProc("SHGetPathFromIDListW")
 	procCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")
@@ -1546,8 +1546,8 @@ type partyState struct {
 var party = &partyState{conns: make(map[*partyConn]bool)}
 
 var (
-	connMu     sync.Mutex
-	connLast   = map[string]int64{}
+	connMu   sync.Mutex
+	connLast = map[string]int64{}
 )
 
 var (
@@ -1850,7 +1850,7 @@ func main() {
 		}
 	}
 
-ensureFirewallRule()
+	ensureFirewallRule()
 	keepSystemAwake()
 
 	// Every exit path below funnels through the end of main, so this is the
@@ -2074,19 +2074,19 @@ ensureFirewallRule()
 			http.Error(w, "Settings are only available on the server machine", http.StatusForbidden)
 			return
 		}
-	switch r.Method {
-	case http.MethodGet:
-		snap := cfgSnapshot()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": library.getDir(), "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "connections": connCount()})
-	case http.MethodPut:
-		var req struct {
-			MusicDir       string `json:"musicDir"`
-			Name           string `json:"name"`
-			Port           int    `json:"port"`
-			StopOnClose    *bool  `json:"stopOnClose"`
-			AllowDownloads *bool  `json:"allowDownloads"`
-		}
+		switch r.Method {
+		case http.MethodGet:
+			snap := cfgSnapshot()
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": library.getDir(), "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "connections": connCount()})
+		case http.MethodPut:
+			var req struct {
+				MusicDir       string `json:"musicDir"`
+				Name           string `json:"name"`
+				Port           int    `json:"port"`
+				StopOnClose    *bool  `json:"stopOnClose"`
+				AllowDownloads *bool  `json:"allowDownloads"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
@@ -2107,31 +2107,31 @@ ensureFirewallRule()
 					return
 				}
 			}
-		cfgMu.Lock()
-		if name := strings.TrimSpace(req.Name); name != "" {
-			cfg.Name = name
-		}
-		if req.Port > 0 && req.Port <= 65535 {
-			cfg.Port = req.Port
-		}
-		if req.StopOnClose != nil {
-			cfg.StopOnClose = *req.StopOnClose
-		}
-		if req.AllowDownloads != nil {
-			cfg.AllowDownloads = *req.AllowDownloads
-		}
-		cfg.MusicDir = abs
-		snap := cfg
-		cfgMu.Unlock()
-
-		go func() {
-			if err := library.rescanDir(abs); err != nil {
-				log.Printf("rescan after settings save: %v", err)
+			cfgMu.Lock()
+			if name := strings.TrimSpace(req.Name); name != "" {
+				cfg.Name = name
 			}
-		}()
-		saveConfig()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": snap.MusicDir, "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "trackCount": len(library.getTracks())})
+			if req.Port > 0 && req.Port <= 65535 {
+				cfg.Port = req.Port
+			}
+			if req.StopOnClose != nil {
+				cfg.StopOnClose = *req.StopOnClose
+			}
+			if req.AllowDownloads != nil {
+				cfg.AllowDownloads = *req.AllowDownloads
+			}
+			cfg.MusicDir = abs
+			snap := cfg
+			cfgMu.Unlock()
+
+			go func() {
+				if err := library.rescanDir(abs); err != nil {
+					log.Printf("rescan after settings save: %v", err)
+				}
+			}()
+			saveConfig()
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{"musicDir": snap.MusicDir, "name": snap.Name, "port": snap.Port, "stopOnClose": snap.StopOnClose, "allowDownloads": snap.AllowDownloads, "trackCount": len(library.getTracks())})
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
