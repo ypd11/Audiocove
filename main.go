@@ -795,7 +795,35 @@ func (t *tunnelService) aliveLocked() bool {
 	return t.cmd != nil && t.cmd.ProcessState == nil
 }
 
+// reapOrphanFrpc kills any frpc left behind by an earlier run of this server.
+// The deferred tunnel.Stop only fires on a clean exit, so a force quit, a
+// crash or a hard restart leaves the child alive, and the survivor keeps
+// holding the subdomain on the relay. The next attempt then fails saying the
+// name is already taken, which is really the old process colliding with its
+// own replacement and looks exactly like a stranger taking the name.
+// Only frpc launched with our generated config is matched, so any unrelated
+// frpc on the machine is left alone.
+func reapOrphanFrpc() {
+	dir := filepath.Join(os.TempDir(), "audiocove-frpc")
+	if _, err := os.Stat(filepath.Join(dir, "frpc.toml")); err != nil {
+		return
+	}
+	needle := strings.ReplaceAll(dir, "'", "''")
+	ps := "$p = Get-CimInstance Win32_Process -Filter \"Name='frpc.exe'\" -ErrorAction SilentlyContinue | " +
+		"Where-Object { $_.CommandLine -and $_.CommandLine -like '*" + needle + "*' }; " +
+		"foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output $x.ProcessId }"
+	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps).Output()
+	if err != nil {
+		return
+	}
+	for _, pid := range strings.Fields(string(out)) {
+		log.Printf("reaped orphaned frpc pid %s, it was still holding the subdomain on the relay", pid)
+	}
+}
+
 func (t *tunnelService) Start(server, token, sub string, port int) error {
+	// A survivor from a previous run would make this fail on our own name.
+	reapOrphanFrpc()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.aliveLocked() {
@@ -920,6 +948,20 @@ func (t *tunnelService) Stop() {
 	}
 	if err := cmd.Process.Kill(); err != nil {
 		log.Printf("frpc kill: %v", err)
+	}
+}
+
+// clearFailureIfChanged drops a previous "name taken" verdict once the host
+// picks a different name. The failure belongs to the old name, so leaving it
+// in place keeps an unrelated error on screen and stops the new name from
+// being tried.
+func (t *tunnelService) clearFailureIfChanged(sub string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.sub != sub {
+		t.takenName = false
+		t.lastError = ""
+		t.logTail = ""
 	}
 }
 
@@ -1811,6 +1853,9 @@ ensureFirewallRule()
 	// one place that reliably reaps frpc. Without it a hard quit would leave
 	// an orphan holding the subdomain on the relay.
 	defer tunnel.Stop()
+	// A hard quit, crash or forced restart skips that defer, so clear any
+	// survivor from a previous run before it can hold the name hostage.
+	reapOrphanFrpc()
 
 	cfgMu.Lock()
 	cfg = loadConfig()
@@ -2273,6 +2318,12 @@ ensureFirewallRule()
 		}
 		snap := cfgSnapshot()
 		st := tunnel.Status()
+		// When nothing is running, the name that matters is the saved one, not
+		// whatever a previous attempt happened to use. Reporting the stale one
+		// pre-fills the dialog with a name the host no longer has configured.
+		if running, _ := st["running"].(bool); !running {
+			st["subdomain"] = snap.TunnelSub
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -2331,6 +2382,7 @@ ensureFirewallRule()
 			setSharePassword(strings.TrimSpace(req.Password))
 		}
 		setTunnelFields(server, token, sub)
+		tunnel.clearFailureIfChanged(sub)
 		saveConfig()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "subdomain": sub})

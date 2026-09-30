@@ -233,6 +233,33 @@ func TestTunnelStatusShape(t *testing.T) {
 	}
 }
 
+// A "name taken" verdict belongs to one name only. Once the host picks a
+// different one the stale failure must not survive, or the old error keeps
+// on screen and the new name is never actually tried.
+func TestTunnelClearsTakenNameWhenNameChanges(t *testing.T) {
+	tc := &tunnelService{sub: "dev", takenName: true, lastError: "dev is already taken", logTail: "[dev] conflict"}
+
+	// same name: the failure still stands, nothing is silently swallowed
+	tc.clearFailureIfChanged("dev")
+	if !tc.takenName {
+		t.Error("re-saving the same name must keep the failure visible")
+	}
+
+	tc.clearFailureIfChanged("hola")
+	if tc.takenName {
+		t.Error("changing the name must clear the old taken verdict")
+	}
+	if tc.lastError != "" {
+		t.Errorf("changing the name must clear the stale error, got %q", tc.lastError)
+	}
+	if tc.logTail != "" {
+		t.Errorf("changing the name must clear the stale log, got %q", tc.logTail)
+	}
+	if tc.sub != "dev" {
+		t.Error("clearFailureIfChanged must not rewrite the recorded name")
+	}
+}
+
 // A taken subdomain must be terminal. frpc retries a conflicting name every
 // ~33s and would silently claim the address once the other user goes offline,
 // so watch has to latch the state instead of leaving it in "connecting".
