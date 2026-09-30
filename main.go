@@ -2714,7 +2714,7 @@ const appHTML = `<!DOCTYPE html>
 @media(max-width:860px){body{flex-direction:column}.sidebar{position:fixed;left:0;top:0;bottom:0;z-index:60;width:252px;height:100%;display:flex;flex-direction:column;padding:18px 12px 14px;transform:translateX(-105%);transition:transform .22s ease;box-shadow:var(--shadow);border-right:1px solid var(--border);overflow-y:auto}.sidebar.open{transform:none}.sidebar-foot{flex-shrink:0;padding-bottom:20px}.sidebar-foot .about-link{white-space:nowrap}.drawer-close{display:flex}.burger{display:flex}.topbar{padding:12px 16px;gap:10px}.search-wrap{max-width:none}.content{padding:14px}.album-header{flex-direction:column;align-items:flex-start;text-align:left}.album-cover-large{width:140px;height:140px}.plhead{flex-direction:column;align-items:flex-start}.player{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:4px 16px;padding:11px 14px}.now-playing{grid-column:1;grid-row:1}.volume-wrap{grid-column:2;grid-row:1}.player-center{grid-column:1/-1;grid-row:2;width:100%}.track-table th:nth-child(4),.track-table td:nth-child(4){display:none}.album-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px}.album-card{padding:8px}.album-card .album-name{font-size:13px}.album-card .album-artist{font-size:11px}.album-card .cover-play{display:none}.track-table{table-layout:fixed;width:100%}.track-table th:nth-child(2),.track-table td:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.track-table th:nth-child(3),.track-table td:nth-child(3){width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.track-table th:nth-child(5),.track-table td:nth-child(5){width:76px}}
 @media(max-width:480px){.track-table th:nth-child(4),.track-table td:nth-child(4){display:none}.album-grid{grid-template-columns:repeat(2,1fr)}.np-cover-wrap{width:min(240px,56vw)}}
 @media(max-width:640px){.q-idx{display:none}.iconic{width:42px;height:42px;padding:0;border-radius:50%;justify-content:center;font-size:0;flex-shrink:0}.iconic svg{width:20px;height:20px;fill:currentColor}.view-header{gap:10px}.album-info{display:flex;flex-direction:column;align-items:stretch;gap:8px}.pl-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.album-info .iconic{margin-left:auto}.pl-actions .iconic{order:3;margin-left:auto}.album-header{padding:16px;gap:14px}.album-cover-large{width:96px;height:96px}.album-info h1{font-size:20px}.album-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}.album-card{padding:5px}.album-card .album-name{font-size:11px}.album-card .album-artist{font-size:10px}.volume-wrap{display:none}.track-table thead{display:none}.track-table tr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 8px;align-items:center;border-bottom:1px solid var(--border)}.track-table td{border-bottom:none;padding:0}.track-table .idx-cell{grid-column:1;grid-row:1/3;display:flex;align-items:center;justify-content:center;color:var(--text-faint);font-size:13px;position:relative}.track-table .track-title{grid-column:2;grid-row:1;width:auto;min-width:0;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:9px 0 2px}.track-table td:nth-child(3){grid-column:2;grid-row:2;width:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 0 9px;font-size:12px;color:var(--text-dim)}.track-table .acts-cell{grid-column:3;grid-row:1/3;display:flex;align-items:center;justify-content:flex-end;gap:2px;padding:0 4px}.track-table .track-row.playing .row-play,.track-table .track-row.playing:hover .row-play{display:none}.track-table .track-row.playing .row-playing,.track-table .track-row.playing:hover .row-playing{display:inline-flex}}
-.spin{width:24px;height:24px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;animation:ospin .8s linear infinite;display:block}.spinner-sm{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:ospin .8s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}.btn-danger.busy,.btn-ghost.busy,.btn-play.busy{opacity:.7;pointer-events:none}.folder-nav{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}.btn-back{flex-shrink:0}.crumbs{display:flex;flex:1;min-width:0;gap:8px;overflow-x:auto;scrollbar-width:none;padding:3px 0}.crumbs::-webkit-scrollbar{display:none}.crumbs .chip{flex-shrink:0;white-space:nowrap}.folder-nav .view-actions{margin-left:auto;flex-shrink:0}
+.spin{width:24px;height:24px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;animation:ospin .8s linear infinite;display:block}.spinner-sm{width:15px;height:15px;border-radius:50%;border:2px solid color-mix(in srgb,var(--accent) 30%,transparent);border-top-color:var(--accent);animation:ospin .8s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}.btn-danger.busy,.btn-ghost.busy,.btn-play.busy{opacity:.7;pointer-events:none}.folder-nav{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}.btn-back{flex-shrink:0}.crumbs{display:flex;flex:1;min-width:0;gap:8px;overflow-x:auto;scrollbar-width:none;padding:3px 0}.crumbs::-webkit-scrollbar{display:none}.crumbs .chip{flex-shrink:0;white-space:nowrap}.folder-nav .view-actions{margin-left:auto;flex-shrink:0}
 @media(max-width:640px){.folder-nav .view-actions{width:100%;justify-content:flex-end}.album-info{align-items:flex-start}.album-info .btn-play{align-self:flex-start;max-width:100%}.album-header .btn-play{white-space:normal;text-align:center;line-height:1.3}}
 .party-status{display:flex;align-items:center;gap:9px;color:var(--accent-2);font-weight:700;font-size:14px;margin-bottom:10px}.party-status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--accent-2);animation:ppulse 1.6s infinite}.party-song{color:var(--text);font-size:14px;margin-bottom:8px;line-height:1.5}.party-hint{color:var(--text-faint);font-size:12px;line-height:1.5;margin:2px 0}.party-hint strong{color:var(--text-dim)}.ctrl-btn:disabled,.range:disabled{opacity:.4;pointer-events:none}@keyframes ppulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.45)}70%{box-shadow:0 0 0 6px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
 </style>
@@ -3031,11 +3031,15 @@ function acCheckAuth(){
   });
 }
 
-var acShareModal=null;
+var acShareModal=null,acShareData=null,acShareBusy=false,acShareIntent='start',acSharePollTimer=null;
 function acShareStatus(d){
   var st=d.status||{};
-  var h='<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">';
+  var h='<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);min-height:96px">';
   h+='<div style="font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px">Status</div>';
+  if(acShareBusy){
+    h+='<div style="display:flex;align-items:center;font-size:13px;color:var(--text-dim)"><span class="spinner-sm" style="margin-right:8px"></span>'+(acShareIntent==='stop'?'Turning off online access':'Turning on online access')+'...</div></div>';
+    return h;
+  }
   if(!d.frpcPresent){
     h+='<div style="font-size:13px;color:#ff6b6b;line-height:1.5">frpc.exe was not found next to the program. Put it in the assets folder to enable sharing.</div>';
   }else if(st.running&&st.online){
@@ -3067,8 +3071,72 @@ function acNormSub(s){
   return String(s||'').trim().toLowerCase().replace(/[^a-z0-9-]/g,'').replace(/^-+|-+$/g,'').slice(0,63);
 }
 
+function acWireShare(){
+  if(!acShareModal)return;
+  var tg=acShareModal.querySelector('#acToggle');
+  if(tg)tg.onclick=function(){
+    if(acShareBusy)return;
+    var stopping=!!(acShareData&&acShareData.status&&acShareData.status.running);
+    acShareIntent=stopping?'stop':'start';
+    acShareBusy=true;
+    var okb=acShareModal.querySelector('[data-x="ok"]');
+    if(okb)okb.disabled=true;
+    acRenderShare(acShareData);
+    acJSON('POST',stopping?'/api/tunnel/stop':'/api/tunnel/start',null,function(code,resp){
+      if(code>=200&&code<300){acSharePoll(0)}
+      else{acShareBusy=false;showToast((resp&&resp.message)||'Could not change sharing');acRefreshShare()}
+    });
+  };
+  var cp=acShareModal.querySelector('#acCopy');
+  if(cp)cp.onclick=function(){
+    var inp=acShareModal.querySelector('input[readonly]');
+    if(!inp)return;
+    inp.select();
+    var done=false;
+    try{done=document.execCommand('copy')}catch(e){}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(inp.value).then(function(){showToast('Link copied')},function(){showToast(done?'Link copied':'Copy the link manually')});
+    }else{
+      showToast(done?'Link copied':'Copy the link manually');
+    }
+  };
+}
+
+function acSharePoll(n){
+  if(acSharePollTimer)clearTimeout(acSharePollTimer);
+  if(n>=20){acShareBusy=false;acRefreshShare();return}
+  acSharePollTimer=setTimeout(function(){
+    if(!acShareModal||!acShareModal.isConnected){acShareBusy=false;return}
+    acJSON('GET','/api/tunnel/status',null,function(code,d){
+      if(code<200||code>=300){acShareBusy=false;acRefreshShare();return}
+      acShareData=d;
+      var st=d.status||{};
+      var done=(acShareIntent==='stop')?(!st.running):(!!st.online||!!st.nameTaken||!!st.error);
+      acRenderShare(d);
+      if(done||n>=18){acShareBusy=false;acRenderShare(d);return}
+      acSharePoll(n+1);
+    });
+  },800);
+}
+
 function acRenderShare(d){
+  acShareData=d;
   var sub=d.subdomain||'';
+  // already open? swap only the status block, so the dialog is never torn
+  // down and rebuilt, which replayed the open animation and looked like
+  // it opened twice
+  if(acShareModal&&acShareModal.isConnected){
+    var host=acShareModal.querySelector('#acShareStatus');
+    if(host){
+      host.innerHTML=acShareStatus(d);
+      var okb2=acShareModal.querySelector('[data-x="ok"]');
+      if(okb2)okb2.disabled=acShareBusy;
+      var pg=acShareModal.querySelector('#acSubPreview');
+      if(pg){var v=acNormSub(acVal('acSub'));pg.textContent=v?('https://'+v+'.audiocove.space'):'Lowercase letters, numbers and dashes.';pg.style.color=v?'var(--accent)':'var(--text-faint)'}
+      acWireShare();
+      return;
+    }
+  }
   var h='<div style="font-size:12px;color:var(--text-faint);line-height:1.55">Pick a name and a password, and your library gets a public address. Visitors from the internet enter the password; your own devices do not need it.</div>';
   h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Your address</div>';
   h+='<input type="text" id="acSub" class="modal-input" value="'+escapeAttr(sub)+'" placeholder="yourname" autocomplete="off" spellcheck="false">';
@@ -3076,7 +3144,7 @@ function acRenderShare(d){
   h+='<div style="margin-top:16px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Password</div>';
   h+='<input type="text" id="acPw" class="modal-input" value="" placeholder="'+(d.passwordSet?'set - type to replace':'choose a password')+'" autocomplete="off">';
   h+='<div style="font-size:12px;color:var(--text-faint);margin-top:6px">Anyone with the link needs this to listen.</div>';
-  h+=acShareStatus(d);
+  h+='<div id="acShareStatus">'+acShareStatus(d)+'</div>';
 
   if(acShareModal)acShareModal.remove();
   acShareModal=openModal('Share online',h,'Save','btn-play',function(close,okb){
@@ -3100,35 +3168,7 @@ function acRenderShare(d){
   }
   subIn.addEventListener('input',acPreview);
   acPreview();
-
-  var tg=acShareModal.querySelector('#acToggle');
-  if(tg)tg.onclick=function(){
-    var stopping=(d.status&&d.status.running);
-    tg.disabled=true;
-    acJSON('POST',stopping?'/api/tunnel/stop':'/api/tunnel/start',null,function(code,resp){
-      tg.disabled=false;
-      if(code>=200&&code<300){
-        showToast(stopping?'Sharing stopped':'Connecting...');
-        setTimeout(acRefreshShare,1000);
-        setTimeout(acRefreshShare,2600);
-      }else{
-        showToast((resp&&resp.message)||'Could not change sharing');
-      }
-    });
-  };
-  var cp=acShareModal.querySelector('#acCopy');
-  if(cp)cp.onclick=function(){
-    var inp=acShareModal.querySelector('input[readonly]');
-    if(!inp)return;
-    inp.select();
-    var done=false;
-    try{done=document.execCommand('copy')}catch(e){}
-    if(navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(inp.value).then(function(){showToast('Link copied')},function(){showToast(done?'Link copied':'Copy the link manually')});
-    }else{
-      showToast(done?'Link copied':'Copy the link manually');
-    }
-  };
+  acWireShare();
 }
 
 function acRefreshShare(){
@@ -3138,6 +3178,8 @@ function acRefreshShare(){
 }
 
 function acOpenShare(){
+  if(acSharePollTimer){clearTimeout(acSharePollTimer);acSharePollTimer=null}
+  acShareBusy=false;
   acJSON('GET','/api/tunnel/status',null,function(code,d){
     if(code>=200&&code<300)acRenderShare(d);
     else showToast((d&&d.message)||'Connection error');
