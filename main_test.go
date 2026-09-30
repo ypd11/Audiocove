@@ -343,3 +343,28 @@ func TestConcurrentConfigAccess(t *testing.T) {
 	cfg.SharePassword = ""
 	cfgMu.Unlock()
 }
+
+// The album year is shown to the host as a release date, so a file that has no
+// real date must not be labelled with one. 1970 is the Unix epoch and is what
+// several taggers write when they have nothing, which would otherwise put a
+// bogus year on every untagged album.
+func TestTagYearRejectsPlaceholder(t *testing.T) {
+	cases := []struct {
+		in   int
+		want int
+	}{
+		{1997, 1997},
+		{2026, 2026},
+		{1970, 0},
+		{1, 0},
+		{999, 0},
+		{0, 0},
+		{10000, 0},
+		{-1, 0},
+	}
+	for _, c := range cases {
+		if got := tagYear(c.in); got != c.want {
+			t.Errorf("tagYear(%d) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
