@@ -1,0 +1,42 @@
+# Cloudflare Pages headers for audiocove.space
+#
+# The site loads nothing from anywhere else: no font CDN, no analytics, no
+# third-party script. That lets the policy below be as tight as it is.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: geolocation=(), microphone=(), camera=(), interest-cohort=()
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+
+# index.html must not be cached, or a new deploy never reaches anyone.
+
+/index.html
+  Cache-Control: no-cache
+
+# Assets are not hashed, so keep these short rather than immutable.
+
+/styles.css
+  Cache-Control: public, max-age=1800, must-revalidate
+
+/script.js
+  Cache-Control: public, max-age=1800, must-revalidate
+
+/theme.js
+  Cache-Control: public, max-age=1800, must-revalidate
+
+/site.webmanifest
+  Cache-Control: public, max-age=3600
+
+/favicon.png
+  Cache-Control: public, max-age=86400
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400
+
+/icon-192.png
+  Cache-Control: public, max-age=86400
+
+/icon-512.png
+  Cache-Control: public, max-age=86400

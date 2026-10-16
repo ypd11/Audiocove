@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audiocove — a LAN music server for Windows</title>
+<meta name="description" content="Audiocove serves a personal music collection over your own network to any browser on the LAN. Windows installer, no account, no cloud.">
+<meta name="theme-color" content="#0c0d10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Audiocove — a LAN music server for Windows">
+<meta property="og:description" content="Serves a personal music collection over your own network to any browser on the LAN. No account, no cloud.">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/styles.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="header" id="top">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top">
+      <img class="brand-mark" src="/favicon.png" alt="" width="26" height="26">
+      <span class="brand-name">Audiocove</span>
+    </a>
+
+    <nav class="nav" id="siteNav" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#how">Install</a>
+      <a href="#preview">Preview</a>
+      <a href="#download">Download</a>
+      <a href="#details">Details</a>
+      <a href="#license">License</a>
+    </nav>
+
+    <div class="header-actions">
+      <button class="theme-toggle" id="themeToggle" type="button" aria-live="polite">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
+          <g stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.4 5.4l1.8 1.8M16.8 16.8l1.8 1.8M18.6 5.4l-1.8 1.8M7.2 16.8l-1.8 1.8"/>
+          </g>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z" fill="currentColor"/>
+        </svg>
+        <span class="sr-only" id="themeLabel">Switch to light theme</span>
+      </button>
+      <a class="btn btn-sm btn-primary header-cta" href="#download">Download</a>
+      <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="siteNav" aria-label="Open menu">
+        <span class="nav-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+    </div>
+    <div class="nav-scrim" id="navScrim" hidden></div>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ───────────────────────── hero ───────────────────────── -->
+<section class="hero">
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <p class="pill"><span class="pill-dot" aria-hidden="true"></span> Listen party is in beta</p>
+      <h1>Your music library,<br><span class="grad">served over your own network.</span></h1>
+      <p class="lede">
+        Audiocove is a Windows server for a personal music collection. It indexes the folder
+        you point it at and streams it to any browser on the LAN — desktop, phone, tablet or
+        television. Files are read in place and never moved, renamed or uploaded.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#download">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.6a3.4 3.4 0 1 0 2 3.1V8h4V3h-6Z" fill="currentColor"/></svg>
+          Download installer
+        </a>
+        <a class="btn btn-ghost" href="#features">See what it does</a>
+      </div>
+      <p class="hero-note">Windows 10 / 11 &middot; MP3, FLAC, WAV, M4A, OGG &middot; no account required</p>
+    </div>
+
+    <div class="hero-visual" aria-hidden="true">
+      <div class="mock">
+        <div class="mock-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="mock-url">192.168.0.50:8085</span>
+        </div>
+        <div class="mock-body">
+          <div class="mock-side">
+            <span class="mock-nav on"></span>
+            <span class="mock-nav"></span>
+            <span class="mock-nav"></span>
+            <span class="mock-nav"></span>
+            <span class="mock-nav"></span>
+          </div>
+          <div class="mock-main">
+            <div class="mock-head">
+              <div class="mock-cards">
+                <div class="mock-art a1"></div>
+                <div class="mock-art a2"></div>
+                <div class="mock-art a3"></div>
+                <div class="mock-art a4"></div>
+              </div>
+            </div>
+            <div class="mock-rows">
+              <div class="mock-row playing"><span class="eq"><i></i><i></i><i></i></span><span class="bar w60"></span><span class="bar w25"></span></div>
+              <div class="mock-row"><span class="bar w45"></span><span class="bar w35"></span></div>
+              <div class="mock-row"><span class="bar w70"></span><span class="bar w20"></span></div>
+              <div class="mock-row"><span class="bar w40"></span><span class="bar w30"></span></div>
+              <div class="mock-row"><span class="bar w62"></span><span class="bar w24"></span></div>
+              <div class="mock-row"><span class="bar w48"></span><span class="bar w28"></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="mock-player">
+          <div class="mock-art sm"></div>
+          <div class="mock-np"><span class="bar w40"></span><span class="bar w22"></span></div>
+          <div class="mock-ctrls"><i class="ctl"></i><i class="ctl big"></i><i class="ctl"></i></div>
+          <div class="mock-prog"><span></span></div>
+        </div>
+      </div>
+      <div class="glow"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ─────────────────────── features ─────────────────────── -->
+<section class="section" id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Capabilities</p>
+      <h2>What the server actually does</h2>
+      <p class="sub">Written against the current build, not a roadmap.</p>
+    </div>
+
+    <div class="grid">
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M3.5 6.5h6l1.8 2.2h9.2v9.8a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 10.2h17" stroke="currentColor" stroke-width="1.8"/></svg></span>
+        <h3>Reads the library in place</h3>
+        <p>Recursive scan of the folder you select. Subfolders stay browsable as they are on disk, so no reorganising, tagging or re-encoding is required.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M4 15V9m4 8V5m4 12v-6m4 8V7m4 10v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+        <h3>Listen party</h3>
+        <p>One device holds the deck and every other device follows the same track at the same position. Guests keep transport control; queueing stays with the host.</p>
+        <span class="tag">Beta</span>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></span>
+        <h3>Host and guest roles</h3>
+        <p>Connected devices are promoted to host or held as guests from the session panel. Guests browse and play; queue, playlists and settings stay with the host.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 20.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+        <h3>Renders for the viewing distance</h3>
+        <p>Ships as a web client with no install step on the listening device. Lists are navigable by remote control and scaled for a television as well as a phone.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+        <h3>Search and A–Z jump</h3>
+        <p>Full-text search across tracks, artists and albums, plus a letter rail that jumps straight to the first entry under each letter in every long list.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M4.5 5.5h15M4.5 10.5h10M4.5 15.5h12M4.5 20.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17.5" cy="15.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
+        <h3>Synced lyrics</h3>
+        <p>Timed lyrics are parsed and highlighted line by line in the player. Playback position and queue state survive a server restart.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3.2v10.8M12 14.3l-3.4-3.4M12 14.3l3.4-3.4M4.5 16.5v1.8a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <h3>Downloads are a host decision</h3>
+        <p>Guests can be allowed to take a copy of a track, or not. The setting applies to every guest session and is off at the host's discretion.</p>
+      </article>
+
+      <article class="card">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3.2 4 6.4v5.3c0 4.6 3.3 8 8 9.1 4.7-1.1 8-4.5 8-9.1V6.4l-8-3.2Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m8.8 11.9 2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <h3>Network diagnostics</h3>
+        <p>Falls back to the next free port when the configured one is taken, offers to add the Windows firewall rule on first run, and reports binding, firewall and reachability state in-app.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────── how it works ───────────────────── -->
+<section class="section alt" id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Install</p>
+      <h2>Three steps to a running server</h2>
+    </div>
+
+    <ol class="steps">
+      <li class="step">
+        <span class="step-n">1</span>
+        <div>
+          <h3>Run the installer</h3>
+          <p>Install Audiocove on the machine that already holds the library, then point it at that folder. The scan is recursive and runs in the background.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n">2</span>
+        <div>
+          <h3>Let it bind a port</h3>
+          <p>The server takes the configured port, or the next free one if that is occupied, and prints every LAN address it is reachable on.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n">3</span>
+        <div>
+          <h3>Open it anywhere on the LAN</h3>
+          <p>Load the address in any browser on the same network and assign each device a role. Playback state is kept in step across every session.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ─────────────────────── preview ─────────────────────── -->
+<section class="section" id="preview">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Preview</p>
+      <h2>The interface</h2>
+      <p class="sub">Same client on every device, laid out for the screen it lands on.</p>
+    </div>
+
+    <div class="shots">
+      <figure class="shot">
+        <!-- Replace with a real screenshot: site/screens/library.png -->
+        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the song library"></div>
+        <figcaption><strong>Library</strong><span>Queue, shuffle, repeat and favourites.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the listen party panel"></div>
+        <figcaption><strong>Listen party</strong><span>Deck assignment and connected listeners.</span></figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the now playing screen"></div>
+        <figcaption><strong>Now playing</strong><span>Artwork, queue and synced lyrics.</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ─────────────────────── download ─────────────────────── -->
+<section class="section alt" id="download">
+  <div class="wrap">
+    <div class="dl">
+      <div class="dl-copy">
+        <p class="eyebrow">Download</p>
+        <h2>Audiocove for Windows</h2>
+        <p class="sub">
+          A single installer. It installs the server, leaves it running in the background and
+          starts on login. Open the address it prints and the library is available to the network.
+        </p>
+
+        <!-- Installer link goes here once it exists. -->
+        <a class="btn btn-primary btn-lg" href="#" aria-disabled="true" data-coming-soon>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.6a3.4 3.4 0 1 0 2 3.1V8h4V3h-6Z" fill="currentColor"/></svg>
+          Installer coming soon
+        </a>
+        <p class="dl-note">This page is where the installer will be published.</p>
+      </div>
+
+      <div class="dl-req">
+        <h3>Requirements</h3>
+        <ul class="req">
+          <li><span>Operating system</span><b>Windows 10 / 11, 64-bit</b></li>
+          <li><span>Formats</span><b>MP3, FLAC, WAV, M4A, OGG</b></li>
+          <li><span>Network</span><b>Ethernet or Wi-Fi</b></li>
+          <li><span>Clients</span><b>Any modern browser</b></li>
+          <li><span>Account</span><b>Not required</b></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── details ───────────────────────── -->
+<section class="section" id="details">
+  <div class="wrap narrow">
+    <div class="section-head">
+      <p class="eyebrow">Details</p>
+      <h2>Before you install</h2>
+    </div>
+
+    <div class="faq">
+      <details>
+        <summary>Does it need an internet connection?</summary>
+        <p>No. Serving, browsing and playback are entirely local. Once the server is running it makes no outbound requests.</p>
+      </details>
+      <details>
+        <summary>Will it modify my music?</summary>
+        <p>No. The library folder is opened read-only. Removing a track from Audiocove leaves the file on disk untouched.</p>
+      </details>
+      <details>
+        <summary>Which platforms are supported?</summary>
+        <p>Windows 10 and 11 on 64-bit architecture. There is no macOS or Linux build.</p>
+      </details>
+      <details>
+        <summary>What if my chosen port is already in use?</summary>
+        <p>The server walks forward from the configured port until it finds a free one, then reports the port it settled on along with the addresses to use.</p>
+      </details>
+      <details>
+        <summary>Why does it ask about the firewall?</summary>
+        <p>An inbound rule is required for other devices to reach the server. Audiocove offers to add it on first run; without administrator rights it prints the exact command instead.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── license ───────────────────────── -->
+<section class="section alt" id="license">
+  <div class="wrap narrow">
+    <div class="section-head">
+      <p class="eyebrow">Licence</p>
+      <h2>Freeware</h2>
+      <p class="sub">Audiocove is free to download and free to use. No licence fee, no activation, no account.</p>
+    </div>
+
+    <div class="faq">
+      <details>
+        <summary>What you may do</summary>
+        <p>Install and run it on any device you own or control, for personal or non-commercial use, on as many devices as you like. You may read the source for your own use.</p>
+      </details>
+      <details>
+        <summary>What the licence does not permit</summary>
+        <p>Selling, sublicensing or redistributing the Software, publishing a modified build, stripping attribution, or using it to train a machine-learning model.</p>
+      </details>
+      <details>
+        <summary>Warranty</summary>
+        <p>Provided as is, without warranty of any kind. There is no liability for loss of data or any other damage arising from its use.</p>
+      </details>
+      <details>
+        <summary>Prefer a standard open-source licence?</summary>
+        <p>MIT, Apache-2.0 and GPL-3.0 can be substituted on request. They carry different redistribution rights, so the choice is yours to make rather than ours to assume.</p>
+      </details>
+    </div>
+
+    <p class="license-note">
+      The full text ships with the source as <code>LICENSE</code> in the repository root,
+      and is reproduced at <a href="/LICENSE">/LICENSE</a>.
+    </p>
+  </div>
+</section>
+
+<!-- ───────────────────────── cta ───────────────────────── -->
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Audiocove</h2>
+    <p>A LAN music server for Windows.</p>
+    <a class="btn btn-primary btn-lg" href="#download">Download installer</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img class="brand-mark" src="/favicon.png" alt="" width="22" height="22">
+      <span>Audiocove</span>
+    </div>
+    <p class="footer-note">Windows · MP3, FLAC, WAV, M4A, OGG · LAN only</p>
+    <nav class="footer-nav" aria-label="Footer">
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="#details">Details</a>
+      <a href="#license">Licence</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/script.js"></script>
+</body>
+</html>

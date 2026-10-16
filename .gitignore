@@ -1,11 +1,14 @@
 # build output
-/audiocove-server.exe
+/*.exe
 /audiocove-server.exe~
 /audiocove-check.exe
 
 # runtime state
 /audiocove-server.log
-/audiocove-config.json
+/audiocove-*.json
+/users/
+/library-index-*.json
+*.bak
 
 # default music folder
 /music/
