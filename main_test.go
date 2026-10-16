@@ -586,6 +586,65 @@ func TestSongPageHandlesOffsetsPastTheEnd(t *testing.T) {
 	}
 }
 
+// libStats feeds the manual refresh screen, so the counts must match what a
+// person sees: unique, case-insensitive, and with blank tags ignored.
+func TestLibraryStatsCountsUniquely(t *testing.T) {
+	lib := newLibrary(t.TempDir())
+	lib.tracks = []Track{
+		{Artist: "Queen", Album: "A", Genre: "Rock"},
+		{Artist: "queen", Album: "A", Genre: "rock"},
+		{Artist: "Queen", Album: "B", Genre: "Pop"},
+		{Artist: "", Album: "", Genre: ""},
+	}
+	songs, artists, albums, genres := lib.libStats()
+	if songs != 4 {
+		t.Errorf("songs = %d, want 4", songs)
+	}
+	if artists != 1 {
+		t.Errorf("artists = %d, want 1 (Queen/queen collapse)", artists)
+	}
+	if albums != 2 {
+		t.Errorf("albums = %d, want 2", albums)
+	}
+	if genres != 2 {
+		t.Errorf("genres = %d, want 2", genres)
+	}
+}
+
+func TestLibraryRecordsLastScan(t *testing.T) {
+	dir := t.TempDir()
+	writeLibrary(t, dir, 2)
+	lib := newLibrary(dir)
+	if !lib.lastScanTime().IsZero() {
+		t.Fatal("last scan should be zero before the first scan")
+	}
+	if err := lib.scan(); err != nil {
+		t.Fatal(err)
+	}
+	if lib.lastScanTime().IsZero() {
+		t.Error("a completed scan should record a last-scan time")
+	}
+}
+
+// refreshNow is what the manual button calls: unlike the watcher it must rebuild
+// even when the directory summary has not moved.
+func TestRefreshNowForcesRescan(t *testing.T) {
+	dir := t.TempDir()
+	writeLibrary(t, dir, 2)
+	lib := newLibrary(dir)
+	if err := lib.scan(); err != nil {
+		t.Fatal(err)
+	}
+	first := lib.lastScanTime()
+	time.Sleep(5 * time.Millisecond)
+	if err := lib.refreshNow(); err != nil {
+		t.Fatal(err)
+	}
+	if !lib.lastScanTime().After(first) {
+		t.Error("refreshNow should rebuild the index even when nothing changed")
+	}
+}
+
 func TestAcceptsGzip(t *testing.T) {
 	cases := []struct {
 		header string
@@ -2631,6 +2690,78 @@ func TestAccountFeatureWired(t *testing.T) {
 	}
 }
 
+// The Refresh Library nav item and its dialog are client-side wiring that a
+// stray edit could drop. The stats and refresh handlers are covered in
+// TestLibraryStatsCountsUniquely and TestRefreshNowForcesRescan.
+func TestLibraryRefreshWired(t *testing.T) {
+	for _, want := range []string{
+		`id="nav-refreshlibrary" style="display:none"`,
+		"openLibraryRefresh()",
+		"function isHostClient(",
+		"function openLibraryRefresh(",
+		"function renderLibraryStats(",
+		"function watchLibraryRefresh(",
+		"/api/library/stats",
+		"/api/library/refresh",
+		"Refresh library",
+	} {
+		if !strings.Contains(appHTML, want) {
+			t.Errorf("the library refresh feature is missing %q", want)
+		}
+	}
+}
+
+// The search bar's history dropdown is client-side wiring that a stray edit
+// could drop, and clearing the field must stay on the results page instead of
+// bouncing back to the previous view.
+func TestSearchFeatureWired(t *testing.T) {
+	for _, want := range []string{
+		`id="searchHistory"`,
+		`id="searchInput"`,
+		"audiocoveSearchHistory",
+		"function addSearchHistory(",
+		"function renderSearchHistory(",
+		"function clearSearchHistory(",
+		"function searchHistoryPick(",
+		"onSearchFocus()",
+		"onSearchBlur()",
+		"else if(view==='search'){renderSearch(c)}",
+		"}else if(currentView==='search'){renderSearch(document.getElementById('mainContent'))}",
+		"window.history.pushState({view:'search',param:null},'','#search')",
+	} {
+		if !strings.Contains(appHTML, want) {
+			t.Errorf("the search feature is missing %q", want)
+		}
+	}
+	if strings.Contains(appHTML, "lastSearchView") {
+		t.Error("clearing the search must not navigate; the lastSearchView bounce should be gone")
+	}
+}
+
+// Text fields inside dialogs must not steal focus when the dialog opens.
+func TestNoDialogAutofocus(t *testing.T) {
+	for _, bad := range []string{
+		"focusSel",
+		"if(u)u.focus()",
+		"setTimeout(function(){pw.focus()},60)",
+	} {
+		if strings.Contains(appHTML, bad) {
+			t.Errorf("dialog autofocus is still present: %q", bad)
+		}
+	}
+}
+
+// The browser must not paste a saved account password into the Share online
+// password box, which is a different secret.
+func TestSharePasswordNotAutofilled(t *testing.T) {
+	if !strings.Contains(appHTML, `id="acPw" name="acSharePassword"`) {
+		t.Error("the share password field should carry a distinct name")
+	}
+	if !strings.Contains(appHTML, `autocomplete="new-password" spellcheck="false"`) {
+		t.Error("the share password field must opt out of saved-credential autofill")
+	}
+}
+
 // The account manager is its own page, served only to the server computer. It
 // must reach the local-only admin endpoints and follow the light/dark theme.
 func TestAdminPageWired(t *testing.T) {
@@ -2682,5 +2813,136 @@ func TestAppJSSyntax(t *testing.T) {
 	}
 	if out, err := exec.Command(node, "--check", tmp).CombinedOutput(); err != nil {
 		t.Fatalf("the app script failed to parse: %v\n%s", err, out)
+	}
+}
+
+// lyricsRoundTrip lets a test impersonate LRCLIB without any network.
+type lyricsRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f lyricsRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func newLyricsResp(status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
+}
+
+func withFakeLRCLIB(t *testing.T, f lyricsRoundTrip) {
+	t.Helper()
+	old := lrclibClient
+	lrclibClient = &http.Client{Transport: f}
+	t.Cleanup(func() { lrclibClient = old })
+}
+
+func resetOnlineLyrics() {
+	onlineLyrics.Lock()
+	onlineLyrics.items = map[string]lyricEntry{}
+	onlineLyrics.order = nil
+	onlineLyrics.Unlock()
+}
+
+func TestLookupLRCLIBPrefersSynced(t *testing.T) {
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return newLyricsResp(200, `{"syncedLyrics":"[00:01.00]hi","plainLyrics":"hi"}`), nil
+	})
+	txt, synced, err := lookupLRCLIB(TrackMeta{Artist: "a", Title: "t", Album: "al"})
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if !synced || txt != "[00:01.00]hi" {
+		t.Errorf("got (%q, synced=%v), want the synced copy", txt, synced)
+	}
+}
+
+func TestLookupLRCLIBFallsBackToPlain(t *testing.T) {
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return newLyricsResp(200, `{"syncedLyrics":"","plainLyrics":"just words"}`), nil
+	})
+	txt, synced, err := lookupLRCLIB(TrackMeta{Artist: "a", Title: "t"})
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if synced || txt != "just words" {
+		t.Errorf("got (%q, synced=%v), want plain lyrics", txt, synced)
+	}
+}
+
+func TestLookupLRCLIBNotFoundIsNotOffline(t *testing.T) {
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return newLyricsResp(404, ""), nil
+	})
+	txt, synced, err := lookupLRCLIB(TrackMeta{Artist: "a", Title: "t"})
+	if err != nil || txt != "" || synced {
+		t.Errorf("a 404 should be empty with no error, got (%q, %v, %v)", txt, synced, err)
+	}
+}
+
+func TestLookupLRCLIBReportsOffline(t *testing.T) {
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("dial tcp: no route to host")
+	})
+	if _, _, err := lookupLRCLIB(TrackMeta{Artist: "a", Title: "t"}); err == nil {
+		t.Error("a transport failure should surface as an error so the UI can say offline")
+	}
+}
+
+// The "Update lyrics" button must overwrite a cached empty answer, so a track
+// that once had nothing can pick up lyrics after they are added online.
+func TestRefetchOnlineLyricsOverwritesCache(t *testing.T) {
+	resetOnlineLyrics()
+	t.Cleanup(resetOnlineLyrics)
+	meta := TrackMeta{Artist: "a", Title: "t", Album: "al"}
+	onlineLyricsPut(lyricCacheKey(meta), lyricEntry{Stored: time.Now()})
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return newLyricsResp(200, `{"plainLyrics":"found later"}`), nil
+	})
+	txt, _, err := refetchOnlineLyrics(meta)
+	if err != nil || txt != "found later" {
+		t.Fatalf("refetch got (%q, %v)", txt, err)
+	}
+	onlineLyrics.Lock()
+	got := onlineLyrics.items[lyricCacheKey(meta)].Text
+	onlineLyrics.Unlock()
+	if got != "found later" {
+		t.Errorf("cache was not refreshed, still %q", got)
+	}
+}
+
+// When the lookup cannot reach LRCLIB the cached answer must survive, so a
+// forced refresh never wipes lyrics the user is looking at.
+func TestRefetchOnlineLyricsOfflineKeepsCache(t *testing.T) {
+	resetOnlineLyrics()
+	t.Cleanup(resetOnlineLyrics)
+	meta := TrackMeta{Artist: "a", Title: "t", Album: "al"}
+	onlineLyricsPut(lyricCacheKey(meta), lyricEntry{Text: "cached words", Stored: time.Now()})
+	withFakeLRCLIB(t, func(r *http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("offline")
+	})
+	if _, _, err := refetchOnlineLyrics(meta); err == nil {
+		t.Fatal("an unreachable LRCLIB should be reported as an error")
+	}
+	onlineLyrics.Lock()
+	got := onlineLyrics.items[lyricCacheKey(meta)].Text
+	onlineLyrics.Unlock()
+	if got != "cached words" {
+		t.Errorf("a failed refresh clobbered the cache: %q", got)
+	}
+}
+
+// The "Update lyrics" button and its offline dialog live in the app script, and
+// they only make sense wired together, so check the pieces are all present.
+func TestLyricsUpdateWired(t *testing.T) {
+	for _, want := range []string{
+		`id="lyrUpdateBtn"`,
+		`onclick="updateLyrics()"`,
+		"function updateLyrics(",
+		"function lyricsNoInternet(",
+		"function renderLyricsInto(",
+		"function setLyricsUpdateVisible(",
+		"'&refresh=1'",
+		"Update lyrics",
+		"setLyricsUpdateVisible(d.source==='file'",
+	} {
+		if !strings.Contains(appHTML, want) {
+			t.Errorf("the lyrics update feature is missing %q", want)
+		}
 	}
 }
