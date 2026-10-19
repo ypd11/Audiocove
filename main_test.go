@@ -2814,17 +2814,19 @@ func TestFirstRunPromptBehaviour(t *testing.T) {
 	if start < 0 {
 		t.Fatal("the first-run state is missing from the app script")
 	}
-	endMark := "return 'No music yet. Put audio files in the music folder, then refresh.';\n}"
+	endMark := "  reloadLibrary();\n}"
 	idx := strings.Index(appHTML[start:], endMark)
 	if idx < 0 {
 		t.Fatal("the first-run helpers could not be read out of the app script")
 	}
 	helpers := appHTML[start : start+idx+len(endMark)]
 	harness := `
-var appBooted=true,currentView='home',currentParam=null,tracks=[],prompts=0;
+var appBooted=true,currentView='home',currentParam=null,tracks=[],prompts=0,watched=0,reloaded=0;
 function openModal(title){prompts++;return null}
 function openSettings(){}
 function renderView(){}
+function watchScanProgress(){watched++}
+function reloadLibrary(){reloaded++}
 ` + helpers + `
 function assert(cond,msg){if(!cond){console.error('FAIL: '+msg);process.exit(1)}}
 assert(musicDirSet===null,'the folder state starts unknown');
@@ -2840,6 +2842,13 @@ assert(prompts===1,'the prompt is not shown twice');
 setMusicFolderState(true);
 assert(musicDirSet===true,'a chosen folder clears the state');
 assert(emptyLibraryMsg().indexOf('No music yet')===0,'a chosen folder takes the plain message back');
+setMusicFolderState(false);
+assert(musicDirSet===false,'a page can start again with no folder');
+watched=0;reloaded=0;
+adoptSavedMusicFolder();
+assert(musicDirSet===true,'saving a folder records it');
+assert(watched===1,'the save starts watching the scan instead of waiting for a reload');
+assert(reloaded===1,'the save loads the library instead of waiting for a reload');
 console.log('OK');
 `
 	tmp := filepath.Join(t.TempDir(), "prompt.js")
