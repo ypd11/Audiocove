@@ -323,6 +323,19 @@ func TestAuthMiddleware(t *testing.T) {
 		}
 	})
 
+	t.Run("help page reachable", func(t *testing.T) {
+		// The help page is static documentation, so it is readable even on a
+		// shared server before anyone signs in.
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/help", nil)
+		r.RemoteAddr = "127.0.0.1:5555"
+		r.Header.Set("X-Forwarded-For", "203.0.113.9")
+		h.ServeHTTP(rec, r)
+		if rec.Code == http.StatusUnauthorized {
+			t.Error("the help page must not require a password")
+		}
+	})
+
 	t.Run("no password means open", func(t *testing.T) {
 		cfgMu.Lock()
 		cfg.SharePassword = ""
@@ -846,6 +859,50 @@ func TestScanProgressOfAnEmptyFolderIsNotStuckBusy(t *testing.T) {
 	}
 	if lib.count() != 0 {
 		t.Errorf("count() = %d for an empty folder, want 0", lib.count())
+	}
+}
+
+// A brand new server is pointed at no folder at all until the owner picks one
+// in Settings. That has to be a normal, finished state rather than an error,
+// or the first run fills the log with failures and leaves every client behind
+// the scanning spinner.
+func TestUnsetMusicFolderStartsEmptyAndReady(t *testing.T) {
+	lib := newLibrary("")
+	if lib.loadIndex() {
+		t.Error("a library index was restored for a folder that was never chosen")
+	}
+	if err := lib.scan(); err != nil {
+		t.Fatalf("scan with no folder: %v", err)
+	}
+	if !lib.isScanned() {
+		t.Error("a server with no folder was not marked ready")
+	}
+	if lib.count() != 0 {
+		t.Errorf("count() = %d with no folder, want 0", lib.count())
+	}
+	if err := lib.refreshIfNeeded(); err != nil {
+		t.Errorf("refresh with no folder: %v", err)
+	}
+	if err := lib.refreshNow(); err != nil {
+		t.Errorf("manual refresh with no folder: %v", err)
+	}
+	if lib.isScanning() {
+		t.Error("a scan is still reported as running with no folder")
+	}
+	if p := lib.getProgress(); p.Active {
+		t.Errorf("progress left active with no folder: %+v", p)
+	}
+}
+
+// With no folder configured filepath.Abs("") is the working directory, so
+// anything that skipped this check would serve files from wherever the server
+// happened to be started from.
+func TestUnsetMusicFolderRefusesFileRequests(t *testing.T) {
+	if _, err := safeMusicPath("", "song.mp3"); err == nil {
+		t.Error("an unset folder resolved a path against the working directory")
+	}
+	if _, err := validTrackPath("", "song.mp3"); err == nil {
+		t.Error("an unset folder accepted a track path")
 	}
 }
 
@@ -2711,6 +2768,90 @@ func TestLibraryRefreshWired(t *testing.T) {
 	}
 }
 
+// First run: the owner is told to go and choose the music folder, the wording
+// on an empty library changes once they know that, and the server must never
+// quietly create a "music" folder of its own to get there.
+func TestFirstRunSetupPromptWired(t *testing.T) {
+	for _, want := range []string{
+		"var musicDirSet=null,musicPrompted=false;",
+		"function setMusicFolderState(",
+		"function maybePromptMusicFolder(",
+		"function emptyLibraryMsg(",
+		"emptyHtml(emptyLibraryMsg())",
+		"setMusicFolderState(info.musicDirSet)",
+		"'Open Settings'",
+		"press Browse to pick the folder that holds your music",
+	} {
+		if !strings.Contains(appHTML, want) {
+			t.Errorf("the first-run setup prompt is missing %q", want)
+		}
+	}
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(src)
+	if strings.Contains(body, `musicDir = "./music"`) {
+		t.Error("the server still invents a default ./music folder on first run")
+	}
+	if !strings.Contains(body, `"musicDirSet"`) {
+		t.Error("/api/info does not tell the host whether a folder is chosen")
+	}
+	if !strings.Contains(body, "info[\"musicDirSet\"] = library.getDir() != \"\"") {
+		t.Error("the folder state must be decided by the server, and only for the host")
+	}
+}
+
+// The prompt itself is client-side logic, so it is exercised rather than just
+// looked for: the owner is told exactly once, guests keep the plain message,
+// and a folder that has been chosen takes the wording back to normal.
+func TestFirstRunPromptBehaviour(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	start := strings.Index(appHTML, "var musicDirSet=null,musicPrompted=false;")
+	if start < 0 {
+		t.Fatal("the first-run state is missing from the app script")
+	}
+	endMark := "return 'No music yet. Put audio files in the music folder, then refresh.';\n}"
+	idx := strings.Index(appHTML[start:], endMark)
+	if idx < 0 {
+		t.Fatal("the first-run helpers could not be read out of the app script")
+	}
+	helpers := appHTML[start : start+idx+len(endMark)]
+	harness := `
+var appBooted=true,currentView='home',currentParam=null,tracks=[],prompts=0;
+function openModal(title){prompts++;return null}
+function openSettings(){}
+function renderView(){}
+` + helpers + `
+function assert(cond,msg){if(!cond){console.error('FAIL: '+msg);process.exit(1)}}
+assert(musicDirSet===null,'the folder state starts unknown');
+assert(emptyLibraryMsg()==='No music yet. Put audio files in the music folder, then refresh.','an unknown state keeps the plain message');
+setMusicFolderState(null);
+assert(musicDirSet===null,'a non-boolean answer is ignored');
+setMusicFolderState(false);
+assert(musicDirSet===false,'the missing folder is recorded');
+assert(prompts===1,'the owner is prompted exactly once');
+assert(emptyLibraryMsg().indexOf('No music folder is chosen yet')===0,'the owner is told where to go');
+setMusicFolderState(false);
+assert(prompts===1,'the prompt is not shown twice');
+setMusicFolderState(true);
+assert(musicDirSet===true,'a chosen folder clears the state');
+assert(emptyLibraryMsg().indexOf('No music yet')===0,'a chosen folder takes the plain message back');
+console.log('OK');
+`
+	tmp := filepath.Join(t.TempDir(), "prompt.js")
+	if err := os.WriteFile(tmp, []byte(harness), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, tmp).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the first-run prompt did not behave: %v\n%s", err, out)
+	}
+}
+
 // The search bar's history dropdown is client-side wiring that a stray edit
 // could drop, and clearing the field must stay on the results page instead of
 // bouncing back to the previous view.
@@ -2944,5 +3085,133 @@ func TestLyricsUpdateWired(t *testing.T) {
 		if !strings.Contains(appHTML, want) {
 			t.Errorf("the lyrics update feature is missing %q", want)
 		}
+	}
+}
+
+// The /help page is a plain static document that any device on the network can
+// read, so it needs no library data and no host check - only the content the
+// About dialog used to carry, including the Windows firewall guidance.
+func TestHelpPageServed(t *testing.T) {
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/help", nil)
+	serveHelpPage(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /help = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Errorf("help content type = %q, want html", ct)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"Audiocove Help",
+		`id="port"`,
+		`id="firewall"`,
+		"Windows Firewall",
+		"Run as administrator",
+		"administrator",
+		"LRCLIB",
+		"Supporting Audiocove",
+		`id="license"`,
+		"Grant of license",
+		"What you may not do",
+		"No warranty",
+		"ko-fi.com/exeinn",
+		"data-theme",
+		"toggleHelpTheme",
+		// The sidebar collapses to a static top bar with an icon-only theme
+		// button and a Contents dropdown on narrow screens.
+		`class="topbar"`,
+		`class="icon-btn"`,
+		`id="menuBtn"`,
+		`toggleHelpMenu`,
+		`aria-controls="toc"`,
+		`.side.open .toc`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the help page is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Back to the app") {
+		t.Error("the help page should not carry a back-to-app link")
+	}
+	// The queue cannot be reordered, and LRCLIB lookups do not cost the
+	// developer anything - the only online cost is the developer's own access.
+	for _, gone := range []string{"reorder or clear", "every lyrics lookup", "hosting them costs real money"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the help page still claims %q", gone)
+		}
+	}
+	// The copyright belongs in exactly one place: the license heading.
+	if n := strings.Count(body, "All rights reserved."); n != 1 {
+		t.Errorf("the help page shows the copyright %d times, want exactly 1", n)
+	}
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest(m, "/help", nil)
+		serveHelpPage(rec, r)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s /help = %d, want 405", m, rec.Code)
+		}
+	}
+}
+
+// The About dialog was slimmed down and now points at /help, both from the
+// dialog and from a shortcut in the sidebar. The long bullet lists that used to
+// live in the dialog must be gone, the Help action sits beside "Got it", and
+// the Settings port link now goes to the help page too.
+func TestHelpWired(t *testing.T) {
+	for _, want := range []string{
+		`id="helpBtn"`,
+		`window.open('/help','_blank','noopener')`,
+		`window.open('/help#port','_blank','noopener')`,
+		`mk('Help','/help')`,
+		`https://ko-fi.com/exeinn`,
+		`mk('Donate','https://ko-fi.com/exeinn')`,
+		`acts.insertBefore(mk('Help','/help'),ok)`,
+	} {
+		if !strings.Contains(appHTML, want) {
+			t.Errorf("the app is missing help wiring %q", want)
+		}
+	}
+	for _, gone := range []string{"How to use it", "About the server <", "A tip is appreciated"} {
+		if strings.Contains(appHTML, gone) {
+			t.Errorf("the About dialog still carries the long-form text %q", gone)
+		}
+	}
+}
+
+// The help page carries a couple of small scripts of its own (the early theme
+// pick and the sidebar scroll-spy). Like the app script, they live inside a Go
+// string, so a stray brace there would compile fine and only break the browser.
+// Parse every script block when node is available.
+func TestHelpJSSyntax(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	blocks := 0
+	rest := helpHTML
+	for {
+		open := strings.Index(rest, "<script>")
+		if open < 0 {
+			break
+		}
+		end := strings.Index(rest[open:], "</script>")
+		if end < 0 {
+			t.Fatal("unclosed script block in the help page")
+		}
+		script := rest[open+len("<script>") : open+end]
+		blocks++
+		tmp := filepath.Join(t.TempDir(), fmt.Sprintf("help%d.js", blocks))
+		if err := os.WriteFile(tmp, []byte(script), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(node, "--check", tmp).CombinedOutput(); err != nil {
+			t.Fatalf("help script block %d failed to parse: %v\n%s", blocks, err, out)
+		}
+		rest = rest[open+end+len("</script>"):]
+	}
+	if blocks == 0 {
+		t.Fatal("no script blocks in the help page")
 	}
 }

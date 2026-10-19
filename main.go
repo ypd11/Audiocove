@@ -339,6 +339,11 @@ func indexLooksCorrupted(s savedIndex) bool {
 // best effort: anything unreadable or malformed is simply ignored, because the
 // watcher will rescan and rebuild it anyway.
 func (l *Library) loadIndex() bool {
+	if l.dir == "" {
+		// No folder is configured, so any index on disk describes some other
+		// state and cannot be served anyway.
+		return false
+	}
 	data, err := os.ReadFile(l.indexPath())
 	if err != nil {
 		return false
@@ -433,6 +438,12 @@ func (l *Library) snapshotIndex() savedIndex {
 // machine should still describe the library this server actually serves.
 func (l *Library) applyIndex(s savedIndex) bool {
 	if len(s.Tracks) == 0 {
+		return false
+	}
+	if l.dir == "" {
+		// With no folder configured there is nowhere to serve these tracks
+		// from, so restoring one here would publish a library that cannot play
+		// a single file. Refuse it and let the owner choose a folder first.
 		return false
 	}
 	s.Dir = l.dir
@@ -620,6 +631,21 @@ func readCover(filePath string) (cachedCover, bool) {
 }
 
 func (l *Library) scan() error {
+	// No folder has been chosen yet, so there is nothing to walk. The honest
+	// result is an empty library that counts as finished: reporting it as "not
+	// scanned" would leave every client waiting behind the "building your
+	// library" spinner for a scan that can never start.
+	if l.dir == "" {
+		l.mu.Lock()
+		if len(l.tracks) > 0 {
+			l.scanGen++
+		}
+		l.tracks, l.metadata = nil, make(map[string]TrackMeta)
+		l.fileCount, l.stamp, l.scanned = 0, time.Time{}, true
+		l.lastScan = time.Now()
+		l.mu.Unlock()
+		return nil
+	}
 	var tracks []Track
 	metadata := make(map[string]TrackMeta)
 	l.setProgress(0, l.dir)
@@ -735,6 +761,15 @@ func libraryDigest(tracks []Track) string {
 // deliberately leaves the existing index in place: an unavailable drive must
 // look like "no news", never like an empty library.
 func (l *Library) refreshIfNeeded() error {
+	if l.dir == "" {
+		// dirStamp cannot summarise a folder that does not exist, and failing
+		// here would make the watcher log and back off for ever on a server
+		// that simply has not been pointed at one yet.
+		if l.isScanned() {
+			return nil
+		}
+		return l.scan()
+	}
 	stamp, n, err := dirStamp(l.dir)
 	if err != nil {
 		return err
@@ -839,6 +874,11 @@ func (l *Library) getCover(id, fullPath string) (cachedCover, bool) {
 }
 
 func safeMusicPath(root, requestPath string) (string, error) {
+	if root == "" {
+		// filepath.Abs("") is the working directory, so an unset folder would
+		// quietly resolve every request against wherever the server started.
+		return "", fmt.Errorf("no music folder configured")
+	}
 	if requestPath == "" {
 		return "", fmt.Errorf("empty path")
 	}
@@ -2055,6 +2095,12 @@ func authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if isBrandAsset(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The help page is static documentation with no library data, so it is
+		// readable even before someone signs in to a shared server.
+		if r.URL.Path == "/help" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -4760,16 +4806,20 @@ func main() {
 	if cfg.HostToken == "" {
 		cfg.HostToken = newServerID()
 	}
+	// A fresh server has no music folder until the owner picks one in
+	// Settings. Inventing a default here meant the first run created a
+	// "music" folder nobody had asked for and told every device on the
+	// network to go and put files in it, so the folder is left unset instead
+	// and the library stays empty until a real one is chosen.
 	musicDir := cfg.MusicDir
-	if musicDir == "" {
-		musicDir = "./music"
-	}
-	if err := os.MkdirAll(musicDir, 0755); err != nil {
-		log.Fatal(err)
-	}
-	musicDir, _ = filepath.Abs(musicDir)
-	if musicDir != cfg.MusicDir {
-		cfg.MusicDir = musicDir
+	if musicDir != "" {
+		if err := os.MkdirAll(musicDir, 0755); err != nil {
+			log.Fatal(err)
+		}
+		musicDir, _ = filepath.Abs(musicDir)
+		if musicDir != cfg.MusicDir {
+			cfg.MusicDir = musicDir
+		}
 	}
 	if cfg != before {
 		saveConfig()
@@ -5182,9 +5232,15 @@ func main() {
 	// including guests who cannot read /api/config.
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
 		snap := cfgSnapshot()
+		info := map[string]any{"name": snap.Name, "port": snap.Port, "conn": connKind(r)}
+		// Only the owner is told whether a folder has been picked. The path
+		// itself stays off this public endpoint; guests just see no key.
+		if isHost(r) {
+			info["musicDirSet"] = library.getDir() != ""
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"name": snap.Name, "port": snap.Port, "conn": connKind(r)})
+		_ = json.NewEncoder(w).Encode(info)
 	})
 
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
@@ -5992,6 +6048,7 @@ mux.HandleFunc("/api/account/name", serveAccountName)
 	mux.HandleFunc("/api/admin/reauth", serveAdminReauth)
 	mux.HandleFunc("/api/admin/whoami", serveAdminWhoami)
 	mux.HandleFunc("/admin", serveAdminPage)
+	mux.HandleFunc("/help", serveHelpPage)
 
 	var server *http.Server
 	restartDone := make(chan struct{}, 1)
@@ -6182,7 +6239,11 @@ mux.HandleFunc("/api/account/name", serveAccountName)
 	}
 
 	appURL := "http://localhost:" + port
-	log.Printf("%s on %s (music: %s)", cfg.Name, appURL, library.getDir())
+	musicNote := library.getDir()
+	if musicNote == "" {
+		musicNote = "not chosen yet"
+	}
+	log.Printf("%s on %s (music: %s)", cfg.Name, appURL, musicNote)
 	for _, u := range lanURLs(port) {
 		log.Printf("  %s", u)
 	}
@@ -6292,6 +6353,330 @@ func loggingMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 		log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
 	})
+}
+
+// helpHTML is the long-form documentation page served at /help. It is the
+// counterpart of the short About dialog: how the app is used, how the server
+// works, and - the reason it exists at all - how to get other devices
+// connected, including the Windows firewall rule that needs administrator
+// rights the first time. It is static and carries no data, so it is safe to
+// serve to any device on the network.
+const helpHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Help - Audiocove</title>
+<link rel="icon" href="/favicon.ico">
+<script>
+(function(){
+  var t=null;
+  try{t=localStorage.getItem('audiocoveHelpTheme')}catch(e){}
+  if(t!=='light'&&t!=='dark'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark'}
+  document.documentElement.setAttribute('data-theme',t);
+})();
+</script>
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--bg2:#101116;--panel:#1a1c22;--border:rgba(255,255,255,.09);--text:#ececf2;--dim:#a2a3b0;--faint:#696a78;--accent:#10b981;--on-accent:#052e21;--link:#3ddc97;--warn-bg:rgba(245,158,11,.10);--warn-br:rgba(245,158,11,.35);--warn-tx:#f8c471;--lic-bg:rgba(125,125,135,.10)}
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f5f7;--bg2:#fff;--panel:#fff;--border:rgba(20,25,40,.14);--text:#181a20;--dim:#4b4e58;--faint:#7f8391;--accent:#059669;--on-accent:#fff;--link:#0a7f56;--warn-bg:rgba(245,158,11,.12);--warn-br:rgba(200,140,20,.5);--warn-tx:#8a5a00;--lic-bg:rgba(20,25,40,.05)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+a{color:var(--link)}
+.shell{display:flex;align-items:flex-start;max-width:1180px;margin:0 auto}
+.side{position:sticky;top:0;align-self:flex-start;width:252px;flex-shrink:0;height:100vh;overflow-y:auto;border-right:1px solid var(--border);padding:24px 16px 40px;background:var(--bg)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:36px;height:36px;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.logo img{width:100%;height:100%;object-fit:contain;display:block}
+.brand-name{font-weight:700;font-size:15px;line-height:1.2}
+.brand-sub{font-size:11.5px;color:var(--faint)}
+.side-actions{display:flex;align-items:center;gap:6px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;background:transparent;border:1px solid var(--border);border-radius:9px;color:var(--dim);cursor:pointer;flex-shrink:0;transition:color .12s,border-color .12s}
+.icon-btn:hover{color:var(--text);border-color:var(--accent)}
+.icon-btn svg{width:18px;height:18px;fill:currentColor}
+.menu-btn{display:none}
+.toc{margin-top:16px;display:flex;flex-direction:column;gap:1px}
+.toc-title{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--faint);margin:6px 2px 8px;font-weight:700}
+.toc a{font-size:13.5px;color:var(--dim);text-decoration:none;padding:6px 10px;border-radius:8px;border-left:2px solid transparent;transition:background .12s,color .12s}
+.toc a:hover{background:var(--panel);color:var(--text)}
+.toc a.active{color:var(--text);background:var(--panel);border-left-color:var(--accent);font-weight:600}
+.content{flex:1;min-width:0;max-width:842px;padding:40px 44px 90px}
+.page-head{border-bottom:1px solid var(--border);padding-bottom:18px}
+h1{font-size:29px;font-weight:700;margin:0;letter-spacing:-.01em}
+.lead{color:var(--dim);font-size:15px;margin:9px 0 0}
+article section{padding:22px 0;border-bottom:1px solid var(--border)}
+article section:last-child{border-bottom:0}
+h2{font-size:19.5px;font-weight:700;margin:0 0 4px;scroll-margin-top:22px}
+.anchor{margin-left:8px;font-size:15px;font-weight:400;color:var(--faint);text-decoration:none;opacity:0;transition:opacity .12s}
+h2:hover .anchor,.anchor:focus{opacity:1}
+.anchor:hover{color:var(--accent)}
+section p{margin:11px 0;color:var(--dim);font-size:14.5px}
+section ul{margin:11px 0;padding-left:22px;color:var(--dim);font-size:14.5px}
+section li{margin:6px 0}
+section b,section strong{color:var(--text)}
+.warn{background:var(--warn-bg);border:1px solid var(--warn-br);color:var(--warn-tx);border-radius:12px;padding:14px 16px;margin:16px 0;font-size:14px}
+.warn b{color:var(--warn-tx)}
+code{background:rgba(128,128,128,.18);border-radius:6px;padding:1px 6px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.license{background:var(--lic-bg);border:1px solid var(--border);border-radius:12px;padding:6px 20px 18px;margin-top:6px}
+.license h3{font-size:14.5px;margin:18px 0 2px}
+.license p{margin:8px 0;color:var(--dim);font-size:13.5px}
+.license .copy{color:var(--faint);font-size:12.5px;margin:10px 0 0}
+.donate{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:var(--accent);color:var(--on-accent);text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:10px}
+.donate:hover{filter:brightness(1.08)}
+.donate svg{width:17px;height:17px;fill:currentColor}
+@media (max-width:860px){
+.shell{flex-direction:column}
+.side{position:sticky;top:0;z-index:50;width:100%;height:auto;border-right:0;border-bottom:1px solid var(--border);padding:0;overflow:visible}
+.topbar{padding:10px 14px}
+.menu-btn{display:inline-flex}
+.toc{display:none;margin-top:0;padding:8px 12px 14px;border-top:1px solid var(--border);flex-direction:column;gap:1px;max-height:64vh;overflow-y:auto}
+.side.open .toc{display:flex}
+.toc a{border-left:2px solid transparent;border-radius:8px;padding:9px 12px}
+.toc a.active{border-left-color:var(--accent);background:var(--panel)}
+.content{max-width:none;padding:26px 18px 70px}
+h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo"><img src="/favicon.ico" alt="Audiocove" draggable="false"></div>
+        <div><div class="brand-name">Audiocove</div><div class="brand-sub">Help</div></div>
+      </div>
+      <div class="side-actions">
+        <button class="icon-btn" id="themeBtn" onclick="toggleHelpTheme()" title="Switch theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"/></svg></button>
+        <button class="icon-btn menu-btn" id="menuBtn" onclick="toggleHelpMenu()" aria-controls="toc" aria-expanded="false" title="Contents" aria-label="Contents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg></button>
+      </div>
+    </div>
+    <nav class="toc" id="toc" aria-label="Contents">
+      <div class="toc-title">Contents</div>
+      <a href="#what">What Audiocove is</a>
+      <a href="#open">Opening the app</a>
+      <a href="#using">Using the app</a>
+      <a href="#lyrics">Now Playing and lyrics</a>
+      <a href="#mixes">Dashboard, Genres and Mixes</a>
+      <a href="#data">Your data</a>
+      <a href="#server">The server computer</a>
+      <a href="#connect">Connecting from other devices</a>
+      <a href="#firewall">Windows Firewall</a>
+      <a href="#port">About the port</a>
+      <a href="#parties">Listen parties</a>
+      <a href="#share">Sharing online</a>
+      <a href="#accounts">Accounts</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#support">Supporting Audiocove</a>
+      <a href="#license">License</a>
+    </nav>
+  </aside>
+  <main class="content">
+    <header class="page-head">
+      <h1>Audiocove Help</h1>
+      <p class="lead">How the app works, and everything about the server behind it.</p>
+    </header>
+    <article>
+      <section id="what">
+        <h2>What Audiocove is<a class="anchor" href="#what" aria-label="Link to this section">#</a></h2>
+        <p>Audiocove turns a folder of music on one computer into a private streaming service for your home. Leave the server running on that computer, and every phone, tablet, TV or PC on your Wi-Fi can open the address and play the whole library.</p>
+        <p>There is no cloud, no advertising, and no account required just to listen. By default your music never leaves your home network. Sharing it over the internet is possible, but it is something you switch on deliberately.</p>
+        <p>Audiocove is freeware, and it is free to keep using. If you would like to help with the cost of the online parts, see <a href="#support">Supporting Audiocove</a>.</p>
+      </section>
+
+      <section id="open">
+        <h2>Opening the app<a class="anchor" href="#open" aria-label="Link to this section">#</a></h2>
+        <ul>
+          <li><b>On the computer running the server:</b> open <code>http://localhost:8085</code> (or whatever port you have set).</li>
+          <li><b>On any other device:</b> open the server computer on your network, for example <code>http://192.168.1.20:8085</code>. The exact addresses to use are listed in <b>Settings &rarr; Check why other devices cannot connect</b>.</li>
+          <li>All devices must be on the same Wi-Fi or home network for the local address to work.</li>
+        </ul>
+      </section>
+
+      <section id="using">
+        <h2>Using the app<a class="anchor" href="#using" aria-label="Link to this section">#</a></h2>
+        <ul>
+          <li><b>Search</b> songs, artists, albums and playlists from the bar at the top.</li>
+          <li>Press the <b>+</b> on any song to queue it, play it next, or add it to a playlist.</li>
+          <li>Tap the <b>heart</b> to favorite a song, or build your own <b>playlists</b>.</li>
+          <li>The sidebar holds <b>Now Playing</b>, <b>Recently Played</b>, <b>Genres</b>, <b>Artists</b>, <b>Albums</b>, <b>Playlists</b> and <b>Mixes</b>.</li>
+          <li>The <b>queue</b> button shows what is coming up and lets you remove songs or clear it.</li>
+        </ul>
+      </section>
+
+      <section id="lyrics">
+        <h2>Now Playing and lyrics<a class="anchor" href="#lyrics" aria-label="Link to this section">#</a></h2>
+        <p>Lyrics appear on the Now Playing screen automatically when the file has them. When a song has no lyrics, Audiocove looks them up in the <b>LRCLIB</b> online library instead, which needs the server computer to have an internet connection.</p>
+        <p>If the lyrics shown are wrong or only part of the song, open Now Playing and press <b>Update lyrics</b> to search LRCLIB again. If the server cannot reach the internet, Audiocove tells you so instead of silently doing nothing.</p>
+      </section>
+
+      <section id="mixes">
+        <h2>Dashboard, Genres and Mixes<a class="anchor" href="#mixes" aria-label="Link to this section">#</a></h2>
+        <ul>
+          <li>The <b>dashboard</b> highlights your most-played songs, artists and albums.</li>
+          <li><b>Genres</b> let you browse the whole library by tag.</li>
+          <li><b>Mixes</b> automatically curate your library - top songs, favorites, fresh finds, rediscoveries and genre blends - and any mix can be saved as a playlist.</li>
+        </ul>
+      </section>
+
+      <section id="data">
+        <h2>Your data<a class="anchor" href="#data" aria-label="Link to this section">#</a></h2>
+        <p>Favorites, playlists, play counts and the last song you played are saved on each device and come back the next time you open the app. If you create an <b>account</b>, the server keeps them too, so they follow you to other devices.</p>
+      </section>
+
+      <section id="server">
+        <h2>The server computer<a class="anchor" href="#server" aria-label="Link to this section">#</a></h2>
+        <p>The music itself lives on the computer running the server, not on the devices that listen. <b>Settings</b> is only available on that computer, and it is where you change:</p>
+        <ul>
+          <li>The <b>music folder</b> Audiocove scans and streams.</li>
+          <li>The <b>server name</b> and the <b>port</b> other devices connect to.</li>
+          <li>Whether other devices are allowed to <b>download</b> songs.</li>
+          <li>Whether the server <b>starts with Windows</b> and sits in the system tray.</li>
+          <li>How often the music folder is <b>checked for changes</b>.</li>
+          <li><b>Backup &amp; restore</b> of your playlists, favorites and play counts.</li>
+          <li><b>Manage accounts</b>, the <b>server log</b>, and the network check.</li>
+        </ul>
+        <p>Saving settings restarts the server and reloads the page automatically. Other devices can listen over your network, but they cannot change settings or stop the server.</p>
+        <p>The <b>Stop when I close this tab</b> option stops the server about a minute after you close the app on the server computer, so it does not keep running unattended.</p>
+      </section>
+
+      <section id="connect">
+        <h2>Connecting from other devices<a class="anchor" href="#connect" aria-label="Link to this section">#</a></h2>
+        <p>Other devices reach the server through your home network. To find the right address, open <b>Settings &rarr; Check why other devices cannot connect</b> on the server computer. It lists every address to try and reports whether Windows Firewall allows the port.</p>
+        <ul>
+          <li>Make sure both devices are on the same Wi-Fi or network.</li>
+          <li>Use a <code>192.168.x.x</code> style address, not <code>localhost</code>, from another device.</li>
+          <li>If a phone on mobile data cannot connect, that is expected - it is not on your home network.</li>
+        </ul>
+      </section>
+
+      <section id="firewall">
+        <h2>Windows Firewall and administrator rights<a class="anchor" href="#firewall" aria-label="Link to this section">#</a></h2>
+        <p>Windows keeps a firewall that can block the port for other devices. Audiocove tries to add a rule that allows it, but <b>adding a firewall rule requires administrator rights</b>. If the server was not started as administrator, that step is skipped, and other devices may not be able to connect - even though the app works perfectly on the server computer itself.</p>
+        <div class="warn"><b>If other devices cannot connect:</b> stop the server, right-click the Audiocove server and choose <b>Run as administrator</b> once, then approve the Windows prompt. That is usually enough to allow the port through the firewall. You can also open <b>Windows Defender Firewall &rarr; Allow an app through firewall</b> and allow Audiocove on <b>Private</b> networks, or press <b>Allow port in firewall</b> inside <b>Settings &rarr; Check why other devices cannot connect</b>.</div>
+        <p>When Audiocove starts for the very first time, Windows may show a firewall prompt. Choose <b>Allow access</b> for private networks so other devices can reach it.</p>
+      </section>
+
+      <section id="port">
+        <h2>About the port<a class="anchor" href="#port" aria-label="Link to this section">#</a></h2>
+        <p>The default port is <code>8085</code>. You can change it in Settings, and the change applies after the server restarts. Whatever number you choose has to appear in the address you open on other devices, for example <code>http://192.168.1.20:8085</code>.</p>
+        <p>Some home Wi-Fi routers quietly block certain ports for other devices, even though the server works fine on this computer and the firewall allows it. That makes the app look unreachable from a phone or tablet even though it is actually running.</p>
+        <div class="warn"><b>If the app is unreachable only from other devices:</b> try a different port. Pick a less common number, avoid very well-known ports, and check again. Running the server as <b>administrator</b> once so the firewall rule is added is the other common fix.</div>
+      </section>
+
+      <section id="parties">
+        <h2>Listen parties<a class="anchor" href="#parties" aria-label="Link to this section">#</a></h2>
+        <p>A listen party keeps several devices in step so everyone hears the same song at the same time. One device leads and the rest follow along in the app. You can also hand the controls to another device with a one-time code, so someone else can be the DJ.</p>
+      </section>
+
+      <section id="share">
+        <h2>Sharing online<a class="anchor" href="#share" aria-label="Link to this section">#</a></h2>
+        <p>By default the library is only reachable on your home network. <b>Share online</b> optionally gives it a public address, protected by a password, so you can listen when you are away from home. Devices on your own network are unaffected. The <b>Bring the share back automatically</b> option makes a shared server share itself again after a restart or crash.</p>
+      </section>
+
+      <section id="accounts">
+        <h2>Accounts<a class="anchor" href="#accounts" aria-label="Link to this section">#</a></h2>
+        <p>Accounts are optional. You can listen without one. Creating an account lets the server remember your favorites and play history and carry them between devices. Accounts are managed on the server computer under <b>Settings &rarr; Manage accounts</b>, where you can change a password or remove an account.</p>
+      </section>
+
+      <section id="privacy">
+        <h2>Privacy<a class="anchor" href="#privacy" aria-label="Link to this section">#</a></h2>
+        <p>Your music stays in your home. There is no account needed to listen, nothing is uploaded to a company cloud, and there are no ads or trackers. Audiocove only reaches the internet when it looks up lyrics in LRCLIB, checks for updates, or when you deliberately turn on Share online.</p>
+      </section>
+
+      <section id="support">
+        <h2>Supporting Audiocove<a class="anchor" href="#support" aria-label="Link to this section">#</a></h2>
+        <p>Audiocove is free, and it is meant to stay that way. Checking for updates and sharing your library over the internet are also offered to you completely free of charge. They are not free for the developer, though: keeping them online costs real money to host and keep running. Looking lyrics up in LRCLIB costs nothing - LRCLIB is a free public library.</p>
+        <p>If Audiocove is useful to you and you would like to help cover that cost, a tip is genuinely appreciated. It is entirely optional, and it never unlocks anything - every feature works exactly the same whether you donate or not.</p>
+        <a class="donate" href="https://ko-fi.com/exeinn" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.7-4.35-9.33-8.11C.9 10.36 2.05 6.9 5.1 6.06c1.9-.52 3.86.25 4.9 1.63 1.04-1.38 3-2.15 4.9-1.63 3.05.84 4.2 4.3 2.43 6.83C18.7 16.65 12 21 12 21z"/></svg> Support Audiocove on Ko-fi</a>
+      </section>
+
+      <section id="license">
+        <h2>License<a class="anchor" href="#license" aria-label="Link to this section">#</a></h2>
+        <p>Audiocove is freeware: free to download, free to use, and free to keep using. This is the full agreement that covers it.</p>
+        <div class="license">
+          <p class="copy">Copyright &copy; 2026 Exe Innovate. All rights reserved.</p>
+          <h3>1. Grant of license</h3>
+          <p>Exe Innovate grants you a personal, non-exclusive, non-transferable, royalty-free license to install and run Audiocove on any number of computers and devices that you own or control, for personal, family and other non-commercial use.</p>
+          <h3>2. What you may do</h3>
+          <p>You may use Audiocove to stream and manage your own music library. You may make backup copies of the installer and of your own settings and data. You may give an unmodified copy of the installer to other people so they can use Audiocove too.</p>
+          <h3>3. What you may not do</h3>
+          <p>You may not sell Audiocove or charge a fee for it. You may not include it in a commercial product or service, rent it, or bundle it with paid offerings without written permission. You may not remove or alter the copyright notices or the names "Audiocove" and "Exe Innovate". You may not use the Audiocove name or its logo to endorse your own product, and you may not claim that you wrote or own Audiocove.</p>
+          <h3>4. Ownership</h3>
+          <p>Audiocove, including its source code, artwork, name and documentation, remains the property of Exe Innovate. This license gives you permission to use the software; it does not transfer ownership of anything. All rights not expressly granted here are reserved.</p>
+          <h3>5. Online features and their cost</h3>
+          <p>Some features use the internet: looking lyrics up in the LRCLIB library, checking for updates, and sharing your library over the internet with a public address. These features are provided to you free of charge. They are not free for the developer, however - the online access that carries them costs real money, and that cost grows with use. They are offered as a courtesy and may change or be withdrawn, and because they cost the developer money, support and donations are genuinely appreciated and help keep them running. See "Supporting Audiocove" above.</p>
+          <h3>6. No warranty</h3>
+          <p>Audiocove is provided "as is", without warranty of any kind, express or implied, including but not limited to the implied warranties of merchantability, fitness for a particular purpose and non-infringement. The entire risk as to the quality and performance of the software is with you.</p>
+          <h3>7. Limitation of liability</h3>
+          <p>To the maximum extent permitted by law, Exe Innovate shall not be liable for any direct, indirect, incidental, special, exemplary or consequential damages arising out of or relating to the use of, or inability to use, Audiocove, including but not limited to loss of data or loss of your music files. Keep your own backups.</p>
+          <h3>8. Termination</h3>
+          <p>This license is effective until terminated. It ends automatically if you breach any of its terms. On termination you must stop using Audiocove and remove it. Sections 4, 6, 7 and 9 survive termination.</p>
+          <h3>9. Entire agreement</h3>
+          <p>This license is the entire agreement between you and Exe Innovate regarding Audiocove, and replaces any earlier understanding. If any part of it is found unenforceable, the rest remains in full force. Nothing in this license limits any rights you have under the law of the place where you live that cannot be given up.</p>
+        </div>
+      </section>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  var SUN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"/></svg>';
+  var MOON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>';
+  var MENU='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>';
+  var CLOSE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+  function updateThemeBtn(){
+    var light=document.documentElement.getAttribute('data-theme')==='light';
+    var b=document.getElementById('themeBtn');
+    if(!b)return;
+    b.innerHTML=light?MOON:SUN;
+    b.setAttribute('title',light?'Switch to dark theme':'Switch to light theme');
+    b.setAttribute('aria-label',b.getAttribute('title'));
+  }
+  window.toggleHelpTheme=function(){
+    var next=(document.documentElement.getAttribute('data-theme')==='light')?'dark':'light';
+    document.documentElement.setAttribute('data-theme',next);
+    try{localStorage.setItem('audiocoveHelpTheme',next)}catch(e){}
+    updateThemeBtn();
+  };
+  window.toggleHelpMenu=function(){
+    var side=document.getElementById('side');
+    var b=document.getElementById('menuBtn');
+    if(!side)return;
+    var open=side.classList.toggle('open');
+    if(b){b.innerHTML=open?CLOSE:MENU;b.setAttribute('aria-expanded',open?'true':'false');}
+  };
+  updateThemeBtn();
+  var links=[].slice.call(document.querySelectorAll('.toc a'));
+  links.forEach(function(a){a.addEventListener('click',function(){
+    var s=document.getElementById('side');
+    if(s&&s.classList.contains('open'))toggleHelpMenu();
+  })});
+  var byId={};
+  links.forEach(function(a){byId[a.getAttribute('href').slice(1)]=a});
+  var secs=[].slice.call(document.querySelectorAll('article section'));
+  if(!('IntersectionObserver' in window)||!secs.length)return;
+  var setActive=function(id){links.forEach(function(a){a.classList.toggle('active',a===byId[id])})};
+  var visible={};
+  var ob=new IntersectionObserver(function(entries){
+    entries.forEach(function(e){visible[e.target.id]=e.isIntersecting});
+    for(var i=0;i<secs.length;i++){if(visible[secs[i].id]){setActive(secs[i].id);return}}
+  },{rootMargin:'-15% 0px -75% 0px',threshold:0});
+  secs.forEach(function(s){ob.observe(s)});
+})();
+</script>
+</body>
+</html>`
+
+func serveHelpPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, helpHTML)
 }
 
 const appHTML = `<!DOCTYPE html>
@@ -6528,7 +6913,7 @@ select.modal-input{appearance:none;-webkit-appearance:none;cursor:pointer;backgr
 <div class="nav-item" id="nav-recent" onclick="navigate('recent')"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>Recently played</div>
 <div class="nav-item" id="nav-mixes" onclick="navigate('mixes')"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27z"/></svg>Mixes</div>
 <div class="nav-item" id="nav-refreshlibrary" style="display:none" onclick="openLibraryRefresh()"><svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>Refresh library</div>
-<div class="sidebar-foot"><div><span id="footTag">Connecting to the server...</span><br><span id="footName"></span></div><div style="display:flex;gap:8px;margin-top:10px"><button class="about-link icon-btn" id="aboutBtn" onclick="aboutApp()" title="About Audiocove" aria-label="About Audiocove"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></button><button class="about-link icon-btn" id="colorBtn" onclick="openThemeColor()" title="Theme color" aria-label="Theme color"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></button><button class="about-link icon-btn" id="themeBtn" title="Switch theme" aria-label="Switch theme"></button></div></div>
+<div class="sidebar-foot"><div><span id="footTag">Connecting to the server...</span><br><span id="footName"></span></div><div style="display:flex;gap:8px;margin-top:10px"><button class="about-link icon-btn" id="helpBtn" onclick="window.open('/help','_blank','noopener')" title="Help" aria-label="Help"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/></svg></button><button class="about-link icon-btn" id="aboutBtn" onclick="aboutApp()" title="About Audiocove" aria-label="About Audiocove"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></button><button class="about-link icon-btn" id="colorBtn" onclick="openThemeColor()" title="Theme color" aria-label="Theme color"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></button><button class="about-link icon-btn" id="themeBtn" title="Switch theme" aria-label="Switch theme"></button></div></div>
 </div>
 <div class="layout">
 <header class="topbar">
@@ -7350,6 +7735,28 @@ function filterList(list){var q=searchQuery(),out=[];for(var i=0;i<list.length;i
 function favoriteTracks(){var out=[];for(var i=0;i<tracks.length;i++)if(favorites[tracks[i].id])out.push(tracks[i]);return out}
 function albumKey(artist,album){return artist+'\u0000'+album}
 function emptyHtml(msg){return '<div class="empty">'+svg('music')+'<span>'+escapeHtml(msg)+'</span></div>'}
+// A fresh server has no music folder until the owner picks one in Settings.
+// Only the host's page is ever told: /api/info adds musicDirSet to a host
+// request, so a guest sees neither the settings wording nor the prompt.
+var musicDirSet=null,musicPrompted=false;
+function setMusicFolderState(set){
+  if(typeof set!=='boolean'||musicDirSet===set)return;
+  musicDirSet=set;
+  if(set!==false)return;
+  maybePromptMusicFolder();
+  // The empty view may already be on screen with the generic wording, so
+  // repaint it now that this browser knows it is the owner.
+  if(appBooted&&currentView&&!tracks.length)renderView(currentView,currentParam);
+}
+function maybePromptMusicFolder(){
+  if(musicPrompted||musicDirSet!==false)return;
+  musicPrompted=true;
+  openModal('Choose a music folder','<div style="font-size:13.5px;line-height:1.65;color:var(--text-faint)">Audiocove has no music folder yet, so there is nothing to play.<div style="height:8px"></div>Open <b style="color:var(--text)">Settings</b> and press <b style="color:var(--text)">Browse</b> to point it at the folder on this computer that holds your music. Every phone, tablet and TV on your network can then play it.</div>','Open Settings','btn-play',function(close){close();openSettings()});
+}
+function emptyLibraryMsg(){
+  if(musicDirSet===false)return 'No music folder is chosen yet. Open Settings and press Browse to pick the folder that holds your music.';
+  return 'No music yet. Put audio files in the music folder, then refresh.';
+}
 function sec(title,cnt,body){return '<div class="sec"><div class="sec-title">'+escapeHtml(title)+(cnt?'<span class="cnt">'+cnt+'</span>':'')+'</div>'+body+'</div>'}
 function playCount(id){return stats.plays[id]||0}
 // trackIndexMap mirrors tracks by id. These two lookups used to walk the whole
@@ -7640,7 +8047,7 @@ function promptHostPairing(){
   var code=(prompt('Enter the pairing code shown on the server machine (Settings -> Drive listen parties from another device).','')||'').trim();
   if(code)claimHostAsOwner(code)
 }
-function applyServerInfo(info){var name=(info&&info.name)||'Audiocove';var port=(info&&info.port)||8085;var conn=(info&&info.conn)||(isLocal()?'local':'lan');window.__acTitle=name;setTitleTag(currentTrackIndex>=0&&!audio.paused);var b=document.getElementById('brandName');if(b)b.textContent=name;var tg=document.getElementById('footTag'),fn=document.getElementById('footName');if(conn==='local'){if(tg)tg.textContent='This computer is the server';if(fn)fn.textContent='Port '+port}else if(conn==='internet'){if(tg)tg.textContent='Streaming over the internet';if(fn)fn.textContent=location.host}else{if(tg)tg.textContent='Streaming on your network';if(fn)fn.textContent=location.host}}
+function applyServerInfo(info){var name=(info&&info.name)||'Audiocove';var port=(info&&info.port)||8085;var conn=(info&&info.conn)||(isLocal()?'local':'lan');window.__acTitle=name;setTitleTag(currentTrackIndex>=0&&!audio.paused);var b=document.getElementById('brandName');if(b)b.textContent=name;var tg=document.getElementById('footTag'),fn=document.getElementById('footName');if(conn==='local'){if(tg)tg.textContent='This computer is the server';if(fn)fn.textContent='Port '+port}else if(conn==='internet'){if(tg)tg.textContent='Streaming over the internet';if(fn)fn.textContent=location.host}else{if(tg)tg.textContent='Streaming on your network';if(fn)fn.textContent=location.host}if(info&&typeof info.musicDirSet==='boolean')setMusicFolderState(info.musicDirSet)}
 function loadFavorites(){if(acct.user)return;try{var f=localStorage.getItem('audiocoveFavorites');if(f)favorites=JSON.parse(f)||{}}catch(e){favorites={}}}
 function saveFavorites(){if(acct.user){var sent={},n=0;for(var k in favDirty){sent[k]=favDirty[k];n++}if(!n)return;favDirty={};acJSON('PUT','/api/account/favorites',{fav:sent},function(code,d){if(code>=200&&code<300&&d&&d.favorites){favorites=d.favorites}else{for(var r in sent)favDirty[r]=sent[r]}});return}try{localStorage.setItem('audiocoveFavorites',JSON.stringify(favorites))}catch(e){}}
 function setFavorite(id,on){if(on)favorites[id]=true;else delete favorites[id];if(acct.user)favDirty[id]={on:!!on,t:Date.now()};saveFavorites()}
@@ -7667,7 +8074,7 @@ function loadPlaylists(){plRefetch();plBindStream();if(!plPoll){plPoll=setInterv
 function savePlaylists(){plRefetch()}
 function loadStats(){if(acct.user)return;try{var s=JSON.parse(localStorage.getItem('audiocoveStats'));stats=s&&s.plays?s:{plays:(s&&s.plays)||{},recent:(s&&s.recent)||[]}}catch(e){stats={plays:{},recent:[]}}}
 function recordPlay(id){if(!id)return;stats.plays[id]=(stats.plays[id]||0)+1;var r=stats.recent;var ix=r.indexOf(id);if(ix>=0)r.splice(ix,1);r.unshift(id);if(r.length>60)r.length=60;if(acct.user){acJSON('POST','/api/account/play',{id:id},function(){});return}try{localStorage.setItem('audiocoveStats',JSON.stringify(stats))}catch(e){}}
-function scrollKey(v,p){return (v||'')+'|'+(p||'')}var scrollPositions={};function saveScroll(){if(!currentView)return;var m=document.getElementById('mainContent');scrollPositions[scrollKey(currentView,currentParam)]=m?m.scrollTop:0}function renderView(view,param){saveScroll();rowJobs=[];currentView=view;currentParam=param||null;updateNav(view);closeTrackMenu();stopHeroRotation();var c=document.getElementById('mainContent');if(!tracks.length&&view!=='nowplaying'&&view!=='party'){c.innerHTML='<div class="view-header"><h2>'+escapeHtml(titleFor(view))+'</h2></div>'+emptyHtml('No music yet. Put audio files in the music folder, then refresh.');return}if(view==='home'){renderHome(c)}else if(view==='songs'){renderTrackTable(c,filterList(tracks),'No songs match your search.','Songs','<button class="btn-play" id="playSongsBtn">'+svg('play')+' Play</button><button class="btn-ghost" id="songsShuffleBtn">'+svg('shuffle')+' Shuffle</button>');var pS=document.getElementById('playSongsBtn');if(pS)pS.onclick=function(){var arr=filterList(tracks);if(!arr.length){showToast('Nothing to play');return}playFromList(arr,arr[0].id)};var sSb=document.getElementById('songsShuffleBtn');if(sSb)sSb.onclick=function(){var arr=filterList(tracks);playShuffledList(arr,'Shuffled '+arr.length+' songs')}}else if(view==='albums'){renderAlbums(c)}else if(view==='albumDetail'){renderAlbum(c,param)}else if(view==='artists'){renderArtists(c)}else if(view==='artistDetail'){renderArtist(c,param)}else if(view==='genres'){renderGenres(c)}else if(view==='genreDetail'){renderGenre(c,param)}else if(view==='folders'){renderFolders(c)}else if(view==='folderDetail'){renderFolder(c,param)}else if(view==='favorites'){renderFavorites(c)}else if(view==='playlists'){renderPlaylists(c)}else if(view==='playlistDetail'){renderPlaylist(c,param)}else if(view==='recent'){renderRecent(c)}else if(view==='mixes'){renderMixes(c)}else if(view==='nowplaying'){renderNowPlaying(c)}else if(view==='queue'){renderQueue(c)}else if(view==='listening'){renderListening(c)}else if(view==='party'){renderParty(c)}else if(view==='search'){renderSearch(c)}var st=scrollPositions[scrollKey(view,param)]||0;if(st)c.scrollTop=st}
+function scrollKey(v,p){return (v||'')+'|'+(p||'')}var scrollPositions={};function saveScroll(){if(!currentView)return;var m=document.getElementById('mainContent');scrollPositions[scrollKey(currentView,currentParam)]=m?m.scrollTop:0}function renderView(view,param){saveScroll();rowJobs=[];currentView=view;currentParam=param||null;updateNav(view);closeTrackMenu();stopHeroRotation();var c=document.getElementById('mainContent');if(!tracks.length&&view!=='nowplaying'&&view!=='party'){c.innerHTML='<div class="view-header"><h2>'+escapeHtml(titleFor(view))+'</h2></div>'+emptyHtml(emptyLibraryMsg());return}if(view==='home'){renderHome(c)}else if(view==='songs'){renderTrackTable(c,filterList(tracks),'No songs match your search.','Songs','<button class="btn-play" id="playSongsBtn">'+svg('play')+' Play</button><button class="btn-ghost" id="songsShuffleBtn">'+svg('shuffle')+' Shuffle</button>');var pS=document.getElementById('playSongsBtn');if(pS)pS.onclick=function(){var arr=filterList(tracks);if(!arr.length){showToast('Nothing to play');return}playFromList(arr,arr[0].id)};var sSb=document.getElementById('songsShuffleBtn');if(sSb)sSb.onclick=function(){var arr=filterList(tracks);playShuffledList(arr,'Shuffled '+arr.length+' songs')}}else if(view==='albums'){renderAlbums(c)}else if(view==='albumDetail'){renderAlbum(c,param)}else if(view==='artists'){renderArtists(c)}else if(view==='artistDetail'){renderArtist(c,param)}else if(view==='genres'){renderGenres(c)}else if(view==='genreDetail'){renderGenre(c,param)}else if(view==='folders'){renderFolders(c)}else if(view==='folderDetail'){renderFolder(c,param)}else if(view==='favorites'){renderFavorites(c)}else if(view==='playlists'){renderPlaylists(c)}else if(view==='playlistDetail'){renderPlaylist(c,param)}else if(view==='recent'){renderRecent(c)}else if(view==='mixes'){renderMixes(c)}else if(view==='nowplaying'){renderNowPlaying(c)}else if(view==='queue'){renderQueue(c)}else if(view==='listening'){renderListening(c)}else if(view==='party'){renderParty(c)}else if(view==='search'){renderSearch(c)}var st=scrollPositions[scrollKey(view,param)]||0;if(st)c.scrollTop=st}
 function titleFor(v){var m={home:'Home',songs:'Songs',albums:'Albums',artists:'Artists',folders:'Folders',genres:'Genres',favorites:'Favorites',playlists:'Playlists',recent:'Recently Played',mixes:'Mixes',nowplaying:'Now Playing',mixes:'Mixes',nowplaying:'Now Playing',queue:'Queue',party:'Listen party',listening:'Listening'};return m[v]||'Music'}
 function renderTrackTable(c,list,emptyMsg,title,actions){var header=title?'<div class="view-header"><h2>'+escapeHtml(title)+'</h2>'+(actions?'<div class="view-actions">'+actions+'</div>':'')+'</div>':'';if(!list.length){c.innerHTML=header+(searchQuery()?emptyHtml(emptyMsg):emptyHtml('No songs to show.'));return}c.innerHTML=header+'<table class="track-table"><thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th></th></tr></thead><tbody id="tBody"></tbody></table>';renderTrackRows(list)}
 // Rows are built a chunk at a time instead of all at once. Building every row
@@ -8135,9 +8542,9 @@ function renderLibraryStats(back,d,canRefresh){var body=back.querySelector('#lib
 function startLibraryRefresh(back,canRefresh){var b=back.querySelector('#libRefreshNow');if(b){b.disabled=true;b.textContent='Refreshing...'}var st=back.querySelector('#libRefreshStatus');if(st){st.textContent='Scanning... 0 found so far';st.style.color='var(--accent-2)'}var x=new XMLHttpRequest();x.open('POST','/api/library/refresh',true);x.onload=function(){if(back._closed)return;if(x.status<200||x.status>=300){showToast('Could not start the refresh');loadLibraryStats(back,canRefresh);return}setTimeout(function(){watchLibraryRefresh(back,canRefresh)},400)};x.onerror=function(){if(back._closed)return;showToast('Connection error');loadLibraryStats(back,canRefresh)};x.send()}
 function watchLibraryRefresh(back,canRefresh){if(back._closed)return;var x=new XMLHttpRequest();x.open('GET','/api/scanprogress',true);x.onload=function(){if(back._closed)return;var d={};try{d=JSON.parse(x.responseText)||{}}catch(e){}if(d.scanning){var st=back.querySelector('#libRefreshStatus');if(st){st.textContent='Scanning... '+(d.found||0)+' found so far';st.style.color='var(--accent-2)'}setTimeout(function(){watchLibraryRefresh(back,canRefresh)},800)}else{loadLibraryStats(back,canRefresh);showToast('Library refreshed')}};x.onerror=function(){if(!back._closed)setTimeout(function(){watchLibraryRefresh(back,canRefresh)},1200)};x.send()}
 function openSettings(){var xhr=new XMLHttpRequest();xhr.open('GET','/api/config',true);xhr.onload=function(){var info={};try{info=JSON.parse(xhr.responseText)||{}}catch(e){}showSettingsModal(info)};xhr.onerror=function(){};xhr.send()}
-var savedPort=8085;function showSettingsModal(info){var name=(info&&info.name)||'Audiocove',dir=(info&&info.musicDir)||'',port=(info&&info.port)||8085,curPort=Number(location.port)||8085;savedPort=Math.floor(port)||8085;var body='<div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px">Your name in listen parties</div><input type="text" id="settingsUserName" class="modal-input" value="'+escapeAttr(partyMyName())+'" maxlength="24" autocomplete="off"><div style="font-size:12px;color:var(--text-faint);margin-top:6px">This is the name other people see you by in a listen party.</div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Server name</div><input type="text" id="settingsName" class="modal-input" value="'+escapeAttr(name)+'" maxlength="40" autocomplete="off"><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Music folder</div><div style="display:flex;gap:8px;align-items:flex-end"><input type="text" id="musicDirInput" class="modal-input" value="'+escapeAttr(dir)+'" placeholder="C:\\Music" autocomplete="off" style="flex:1"><button class="btn-ghost" id="settingsBrowse" title="Choose a folder on this computer"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Browse</button></div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Port (applies after restart)</div><input type="number" id="settingsPort" class="modal-input" value="'+port+'" min="1" max="65535" step="1"><div style="margin-top:6px;font-size:12px;color:var(--text-faint);line-height:1.45">Some Wi-Fi routers can block the server from other devices on certain ports. <a href="javascript:void(0)" id="portHelpLink" style="color:var(--accent);cursor:pointer">Learn more...</a></div><div style="margin-top:8px;font-size:12px;color:var(--text-faint)">These settings only affect this server and are editable only from this computer. Other devices cannot change them.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsStop" '+(info.stopOnClose?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsStop" style="cursor:pointer">Stop the server when I close this tab</label></div><div style="font-size:12px;color:var(--text-faint)">If the page on this computer is closed, the server stops after about a minute.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Startup</div><div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsAutostart" style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsAutostart" style="cursor:pointer">Start the server with Windows</label></div><div style="font-size:12px;color:var(--text-faint)">Keeps a server icon in the system tray and starts the server automatically when you sign in. This computer only.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Appearance</div><div style="margin-top:6px;display:flex;gap:8px"><button class="btn-ghost" id="themeLightBtn" style="flex:1">Light</button><button class="btn-ghost" id="themeDarkBtn" style="flex:1">Dark</button></div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Accent color</div><div id="settingsAccent" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'+accentSwatchesHtml()+'</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Downloads</div><div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsDl" '+(info.allowDownloads?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsDl" style="cursor:pointer">Allow other devices to download songs</label></div><div style="font-size:12px;color:var(--text-faint)">If off, the Download button is hidden and the server refuses downloads. Streaming is not affected.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Share online</div><button class="btn-ghost" id="shareOnlineBtn" style="margin-top:6px;width:100%">Make this library reachable from the internet</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Gets a public address such as yourname.audiocove.space, protected by a password. Devices on your own network are unaffected.</div><button class="btn-ghost" id="pairDeviceBtn" style="margin-top:12px;width:100%">Drive listen parties from another device</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows a one-time code to type into your phone, or into a browser using the online address, so you are the DJ there too.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsResume" '+((info&&info.resumeSharing)?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsResume" style="cursor:pointer">Bring the share back automatically</label></div><div style="font-size:12px;color:var(--text-faint)">Off by default. When on, a server that was shared when it stopped will share again by itself after a restart or a crash, so nobody has to be there to press the button.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Library checking</div><input type="number" id="settingsWatch" class="modal-input" value="'+((info&&info.watchSeconds)?info.watchSeconds:15)+'" min="5" max="600" step="5"><div style="font-size:12px;color:var(--text-faint);margin-top:6px">How often the music folder is checked for changes, in seconds. It backs off on its own when nothing is happening, so a larger number saves drive activity on an external disk.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Other devices</div><button class="btn-ghost" id="netCheckBtn" style="margin-top:6px">'+svg('history')+' Check why other devices cannot connect</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows the addresses to open from other devices and whether Windows Firewall allows them.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Server log</div><button class="btn-ghost" id="viewLogBtn" style="margin-top:6px">'+svg('history')+' View server log</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See the server activity log and clear it if it grows.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Accounts</div><button class="btn-ghost" id="manageAccountsBtn" style="margin-top:6px;width:100%">'+svg('users')+' Manage accounts</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See who has an account, change a password, or block someone. Blocking also stops a banned device from returning as a guest.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Backup &amp; restore</div><div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn-ghost" id="backupBtn" style="flex:1">'+svg('download')+' Back up</button><button class="btn-ghost" id="restoreBtn" style="flex:1">'+svg('history')+' Restore</button></div><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Saves your playlists, favorites, play counts and the library index to a file you keep. Restoring replaces them on this device and on the server.</div><input type="file" id="restoreFile" accept="application/json,.json" style="display:none"><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><button class="btn-ghost" id="settingsRestart"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Restart server</button><button class="btn-danger settings-shutdown" id="settingsShutdown"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg> Shut down server</button></div>';openModal('Settings',body,'Save settings','btn-play',function(close,okb){var un=document.getElementById('settingsUserName');var unv=un?un.value.trim():'';if(unv&&unv!==partyMyName())partySetName(unv);var inp=document.getElementById('musicDirInput');var v=inp?inp.value.trim():'';if(!v){showToast('Enter a music folder path');return false}var nm=document.getElementById('settingsName');var nv=nm?nm.value.trim():'';var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;if(!pv||pv<1||pv>65535){showToast('Enter a valid port (1-65535)');return false}var sc=document.getElementById('settingsStop');var scv=sc?sc.checked:true;var dl=document.getElementById('settingsDl');var dlv=dl?dl.checked:allowDownloads;var rs=document.getElementById('settingsResume');var rsv=!!(rs&&rs.checked);var wt=document.getElementById('settingsWatch');var wtv=wt?Math.floor(Number(wt.value)):0;if(!wtv||wtv<5||wtv>600){showToast('Enter a check interval between 5 and 600 seconds');return false}setSavingBtn(okb,true);var x=new XMLHttpRequest();x.open('PUT','/api/config',true);x.setRequestHeader('Content-Type','application/json');x.onload=function(){if(x.status>=200&&x.status<300){var d={};try{d=JSON.parse(x.responseText)}catch(e){}savedPort=d.port||savedPort;setSavingBtn(okb,false,'Save settings');showToast('Settings saved - restarting server...');execRestart(pv)}else{setSavingBtn(okb,false,'Save settings');showToast('Could not save settings')}};x.onerror=function(){setSavingBtn(okb,false,'Save settings');showToast('Connection error')};x.send(JSON.stringify({musicDir:v,name:nv||name,port:pv,stopOnClose:scv,allowDownloads:dlv,resumeSharing:rsv,watchSeconds:wtv}));return false});var ncb=document.getElementById('netCheckBtn');if(ncb)ncb.onclick=networkCheck;var tl=document.getElementById('themeLightBtn');if(tl)tl.onclick=function(){applyTheme('light')};var td=document.getElementById('themeDarkBtn');if(td)td.onclick=function(){applyTheme('dark')};var aa=document.getElementById('settingsAccent');if(aa)aa.onclick=function(e){var el=e.target.closest?e.target.closest('[data-accent]'):null;if(el)applyAccent(el.getAttribute('data-accent'))};var plh=document.getElementById('portHelpLink');if(plh)plh.onclick=function(){openModal('About the port','<div style="line-height:1.6;color:var(--text)">Some home Wi-Fi routers quietly block certain ports for other devices, even though the server works fine on this computer and the firewall allows it. That makes the app look unreachable from your phone, tablet or other computer even though it is actually running. If that happens, try a different port: pick a less common one, avoid very well-known ports, and make sure the number you choose here also appears in the address you open on other devices. The server log and the &ldquo;Check why other devices cannot connect&rdquo; tool can help confirm whether the problem is the network rather than the server.</div>','Close','btn-play',null,true)};var lb=document.getElementById('viewLogBtn');if(lb)lb.onclick=viewLog;var mab=document.getElementById('manageAccountsBtn');if(mab)mab.onclick=acctManageAccounts;var asb=document.getElementById('settingsAutostart');if(asb){var asg=new XMLHttpRequest();asg.open('GET','/api/autostart',true);asg.onload=function(){try{var d=JSON.parse(asg.responseText)||{};asb.checked=!!d.enabled}catch(e){}};asg.send();asb.onchange=function(){var want=asb.checked;var asp=new XMLHttpRequest();asp.open('POST','/api/autostart',true);asp.setRequestHeader('Content-Type','application/json');asp.onload=function(){try{var d=JSON.parse(asp.responseText)||{};asb.checked=!!d.enabled;showToast(asb.checked?'The server will start with Windows':'The server will no longer start with Windows')}catch(e){asb.checked=!want;showToast('Could not change the startup setting')}};asp.onerror=function(){asb.checked=!want;showToast('Connection error')};asp.send(JSON.stringify({enabled:want}))}}var bkb=document.getElementById('backupBtn');if(bkb)bkb.onclick=backupDownload;var rb=document.getElementById('restoreBtn');if(rb)rb.onclick=function(){var f=document.getElementById('restoreFile');if(f)f.click()};var rf=document.getElementById('restoreFile');if(rf)rf.onchange=function(){handleRestoreFile(this)};var br=document.getElementById('settingsBrowse');if(br)br.onclick=function(){if(br.disabled)return;br.disabled=true;var x=new XMLHttpRequest();x.open('POST','/api/pickfolder',true);x.onload=function(){br.disabled=false;var d={};try{d=JSON.parse(x.responseText)||{}}catch(e){}if(d.cancelled){showToast('Folder selection cancelled');return}if(d.musicDir){var inp=document.getElementById('musicDirInput');if(inp)inp.value=d.musicDir;showToast('Folder selected')}else showToast('Could not open the folder dialog')};x.onerror=function(){br.disabled=false;showToast('Connection error')};x.send()};var rs=document.getElementById('settingsRestart');if(rs)rs.onclick=function(){openModal('Restart the server?','The server restarts in a moment. Everyone on the LAN briefly disconnects and comes back when it is ready.','Restart','btn-play',function(){execRestart(getSavedPort())})};var sd=document.getElementById('settingsShutdown');if(sd)sd.onclick=function(){openModal('Shut down the server?','This stops the server for everyone connected to it. You will not be able to use the player until it is started again.','Shut down','btn-danger',function(){execShutdown()})}}
+var savedPort=8085;function showSettingsModal(info){var name=(info&&info.name)||'Audiocove',dir=(info&&info.musicDir)||'',port=(info&&info.port)||8085,curPort=Number(location.port)||8085;savedPort=Math.floor(port)||8085;var body='<div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px">Your name in listen parties</div><input type="text" id="settingsUserName" class="modal-input" value="'+escapeAttr(partyMyName())+'" maxlength="24" autocomplete="off"><div style="font-size:12px;color:var(--text-faint);margin-top:6px">This is the name other people see you by in a listen party.</div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Server name</div><input type="text" id="settingsName" class="modal-input" value="'+escapeAttr(name)+'" maxlength="40" autocomplete="off"><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Music folder</div><div style="display:flex;gap:8px;align-items:flex-end"><input type="text" id="musicDirInput" class="modal-input" value="'+escapeAttr(dir)+'" placeholder="C:\\Music" autocomplete="off" style="flex:1"><button class="btn-ghost" id="settingsBrowse" title="Choose a folder on this computer"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Browse</button></div><div style="color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-top:14px">Port (applies after restart)</div><input type="number" id="settingsPort" class="modal-input" value="'+port+'" min="1" max="65535" step="1"><div style="margin-top:6px;font-size:12px;color:var(--text-faint);line-height:1.45">Some Wi-Fi routers can block the server from other devices on certain ports. <a href="javascript:void(0)" id="portHelpLink" style="color:var(--accent);cursor:pointer">Learn more...</a></div><div style="margin-top:8px;font-size:12px;color:var(--text-faint)">These settings only affect this server and are editable only from this computer. Other devices cannot change them.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsStop" '+(info.stopOnClose?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsStop" style="cursor:pointer">Stop the server when I close this tab</label></div><div style="font-size:12px;color:var(--text-faint)">If the page on this computer is closed, the server stops after about a minute.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Startup</div><div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsAutostart" style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsAutostart" style="cursor:pointer">Start the server with Windows</label></div><div style="font-size:12px;color:var(--text-faint)">Keeps a server icon in the system tray and starts the server automatically when you sign in. This computer only.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Appearance</div><div style="margin-top:6px;display:flex;gap:8px"><button class="btn-ghost" id="themeLightBtn" style="flex:1">Light</button><button class="btn-ghost" id="themeDarkBtn" style="flex:1">Dark</button></div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Accent color</div><div id="settingsAccent" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'+accentSwatchesHtml()+'</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Downloads</div><div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsDl" '+(info.allowDownloads?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsDl" style="cursor:pointer">Allow other devices to download songs</label></div><div style="font-size:12px;color:var(--text-faint)">If off, the Download button is hidden and the server refuses downloads. Streaming is not affected.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Share online</div><button class="btn-ghost" id="shareOnlineBtn" style="margin-top:6px;width:100%">Make this library reachable from the internet</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Gets a public address such as yourname.audiocove.space, protected by a password. Devices on your own network are unaffected.</div><button class="btn-ghost" id="pairDeviceBtn" style="margin-top:12px;width:100%">Drive listen parties from another device</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows a one-time code to type into your phone, or into a browser using the online address, so you are the DJ there too.</div><div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)"><input type="checkbox" id="settingsResume" '+((info&&info.resumeSharing)?'checked':'')+' style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0"><label for="settingsResume" style="cursor:pointer">Bring the share back automatically</label></div><div style="font-size:12px;color:var(--text-faint)">Off by default. When on, a server that was shared when it stopped will share again by itself after a restart or a crash, so nobody has to be there to press the button.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Library checking</div><input type="number" id="settingsWatch" class="modal-input" value="'+((info&&info.watchSeconds)?info.watchSeconds:15)+'" min="5" max="600" step="5"><div style="font-size:12px;color:var(--text-faint);margin-top:6px">How often the music folder is checked for changes, in seconds. It backs off on its own when nothing is happening, so a larger number saves drive activity on an external disk.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Other devices</div><button class="btn-ghost" id="netCheckBtn" style="margin-top:6px">'+svg('history')+' Check why other devices cannot connect</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Shows the addresses to open from other devices and whether Windows Firewall allows them.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Server log</div><button class="btn-ghost" id="viewLogBtn" style="margin-top:6px">'+svg('history')+' View server log</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See the server activity log and clear it if it grows.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Accounts</div><button class="btn-ghost" id="manageAccountsBtn" style="margin-top:6px;width:100%">'+svg('users')+' Manage accounts</button><div style="font-size:12px;color:var(--text-faint);margin-top:6px">See who has an account, change a password, or block someone. Blocking also stops a banned device from returning as a guest.</div><div style="margin-top:14px;font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.8px">Backup &amp; restore</div><div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn-ghost" id="backupBtn" style="flex:1">'+svg('download')+' Back up</button><button class="btn-ghost" id="restoreBtn" style="flex:1">'+svg('history')+' Restore</button></div><div style="font-size:12px;color:var(--text-faint);margin-top:6px">Saves your playlists, favorites, play counts and the library index to a file you keep. Restoring replaces them on this device and on the server.</div><input type="file" id="restoreFile" accept="application/json,.json" style="display:none"><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;flex-wrap:wrap"><button class="btn-ghost" id="settingsRestart"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Restart server</button><button class="btn-danger settings-shutdown" id="settingsShutdown"><svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.41L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg> Shut down server</button></div>';openModal('Settings',body,'Save settings','btn-play',function(close,okb){var un=document.getElementById('settingsUserName');var unv=un?un.value.trim():'';if(unv&&unv!==partyMyName())partySetName(unv);var inp=document.getElementById('musicDirInput');var v=inp?inp.value.trim():'';if(!v){showToast('Enter a music folder path');return false}var nm=document.getElementById('settingsName');var nv=nm?nm.value.trim():'';var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;if(!pv||pv<1||pv>65535){showToast('Enter a valid port (1-65535)');return false}var sc=document.getElementById('settingsStop');var scv=sc?sc.checked:true;var dl=document.getElementById('settingsDl');var dlv=dl?dl.checked:allowDownloads;var rs=document.getElementById('settingsResume');var rsv=!!(rs&&rs.checked);var wt=document.getElementById('settingsWatch');var wtv=wt?Math.floor(Number(wt.value)):0;if(!wtv||wtv<5||wtv>600){showToast('Enter a check interval between 5 and 600 seconds');return false}setSavingBtn(okb,true);var x=new XMLHttpRequest();x.open('PUT','/api/config',true);x.setRequestHeader('Content-Type','application/json');x.onload=function(){if(x.status>=200&&x.status<300){var d={};try{d=JSON.parse(x.responseText)}catch(e){}savedPort=d.port||savedPort;setSavingBtn(okb,false,'Save settings');showToast('Settings saved - restarting server...');execRestart(pv)}else{setSavingBtn(okb,false,'Save settings');showToast('Could not save settings')}};x.onerror=function(){setSavingBtn(okb,false,'Save settings');showToast('Connection error')};x.send(JSON.stringify({musicDir:v,name:nv||name,port:pv,stopOnClose:scv,allowDownloads:dlv,resumeSharing:rsv,watchSeconds:wtv}));return false});var ncb=document.getElementById('netCheckBtn');if(ncb)ncb.onclick=networkCheck;var tl=document.getElementById('themeLightBtn');if(tl)tl.onclick=function(){applyTheme('light')};var td=document.getElementById('themeDarkBtn');if(td)td.onclick=function(){applyTheme('dark')};var aa=document.getElementById('settingsAccent');if(aa)aa.onclick=function(e){var el=e.target.closest?e.target.closest('[data-accent]'):null;if(el)applyAccent(el.getAttribute('data-accent'))};var plh=document.getElementById('portHelpLink');if(plh)plh.onclick=function(){window.open('/help#port','_blank','noopener')};var lb=document.getElementById('viewLogBtn');if(lb)lb.onclick=viewLog;var mab=document.getElementById('manageAccountsBtn');if(mab)mab.onclick=acctManageAccounts;var asb=document.getElementById('settingsAutostart');if(asb){var asg=new XMLHttpRequest();asg.open('GET','/api/autostart',true);asg.onload=function(){try{var d=JSON.parse(asg.responseText)||{};asb.checked=!!d.enabled}catch(e){}};asg.send();asb.onchange=function(){var want=asb.checked;var asp=new XMLHttpRequest();asp.open('POST','/api/autostart',true);asp.setRequestHeader('Content-Type','application/json');asp.onload=function(){try{var d=JSON.parse(asp.responseText)||{};asb.checked=!!d.enabled;showToast(asb.checked?'The server will start with Windows':'The server will no longer start with Windows')}catch(e){asb.checked=!want;showToast('Could not change the startup setting')}};asp.onerror=function(){asb.checked=!want;showToast('Connection error')};asp.send(JSON.stringify({enabled:want}))}}var bkb=document.getElementById('backupBtn');if(bkb)bkb.onclick=backupDownload;var rb=document.getElementById('restoreBtn');if(rb)rb.onclick=function(){var f=document.getElementById('restoreFile');if(f)f.click()};var rf=document.getElementById('restoreFile');if(rf)rf.onchange=function(){handleRestoreFile(this)};var br=document.getElementById('settingsBrowse');if(br)br.onclick=function(){if(br.disabled)return;br.disabled=true;var x=new XMLHttpRequest();x.open('POST','/api/pickfolder',true);x.onload=function(){br.disabled=false;var d={};try{d=JSON.parse(x.responseText)||{}}catch(e){}if(d.cancelled){showToast('Folder selection cancelled');return}if(d.musicDir){var inp=document.getElementById('musicDirInput');if(inp)inp.value=d.musicDir;showToast('Folder selected')}else showToast('Could not open the folder dialog')};x.onerror=function(){br.disabled=false;showToast('Connection error')};x.send()};var rs=document.getElementById('settingsRestart');if(rs)rs.onclick=function(){openModal('Restart the server?','The server restarts in a moment. Everyone on the LAN briefly disconnects and comes back when it is ready.','Restart','btn-play',function(){execRestart(getSavedPort())})};var sd=document.getElementById('settingsShutdown');if(sd)sd.onclick=function(){openModal('Shut down the server?','This stops the server for everyone connected to it. You will not be able to use the player until it is started again.','Shut down','btn-danger',function(){execShutdown()})}}
 function getSavedPort(){var pt=document.getElementById('settingsPort');var pv=pt?Math.floor(Number(pt.value)):0;return (pv>=1&&pv<=65535)?pv:(savedPort||8085)}
-function aboutApp(){if(isLocal()||amHost){openAboutHost();return}openAboutClient()}function openAboutHost(){var body='<div class="about-logo"><span class="about-icon"><img src="/favicon.ico" alt="Audiocove" draggable="false"></span><div><div class="about-brand">Audiocove<span class="version">v1.0</span></div><div class="about-sub">A private music server for your home</div></div></div><div class="about-desc">Audiocove turns a folder of music on this computer into a streaming service for your home network. Open the server address on any phone, tablet, TV or PC on your network and the whole library is ready to play.</div><div class="about-h">How to use it</div><ul class="about-list"><li><b>Search</b> songs, artists, albums and playlists from the bar at the top.</li><li>Press the <b>+</b> on any song to queue it, play it next, or add it to a playlist.</li><li>Tap the <b>heart</b> to favorite a song, or build your own <b>playlists</b>.</li><li>Lyrics appear on the Now Playing screen automatically when the file has them, and Audiocove falls back to the <b>LRCLIB</b> online library when they are missing.</li><li>The dashboard highlights your most-played songs, artists and albums, and <b>Genres</b> help you browse the whole library by tag.</li><li><b>Mixes</b> automatically curate your library - top songs, favorites, fresh finds and genre blends - and you can save any mix as a playlist.</li><li>Favorites, playlists and the last song you played are saved on this device and come back next time.</li></ul><div class="about-h">About the server</div><ul class="about-list"><li>The music folder, server name and port are set in <b>Settings</b>, which is only available on the computer running the server.</li><li>Saving settings restarts the server and reloads this page automatically.</li><li>Other devices can listen over your network, but cannot change settings or stop the server. Use <b>Settings &rarr; Check why other devices cannot connect</b> for help.</li><li>The server can stop itself shortly after you close this page, using the <b>Stop when I close this tab</b> option in Settings.</li></ul><div class="about-note">Your music never leaves your home network. No accounts, no cloud, no ads.</div><div class="about-cr">&copy; 2026 Exe Innovate. All rights reserved.</div>';openModal('About Audiocove',body,'Got it','btn-play',null,true)}function openAboutClient(){var body='<div class="about-logo"><span class="about-icon"><img src="/favicon.ico" alt="Audiocove" draggable="false"></span><div><div class="about-brand">Audiocove<span class="version">v1.0</span></div><div class="about-sub">A private music server for your home</div></div></div><div class="about-desc">This device is connected to a Audiocove server on your home network. You can browse its library and play anything it shares, right here in this page.</div><div class="about-h">How to use it</div><ul class="about-list"><li><b>Search</b> songs, artists, albums and playlists from the bar at the top.</li><li>Press the <b>+</b> on any song to queue it, play it next, or add it to a playlist.</li><li>Tap the <b>heart</b> to favorite a song, or build your own <b>playlists</b>.</li><li>Lyrics appear on the Now Playing screen automatically when the file has them, and Audiocove falls back to the <b>LRCLIB</b> online library when they are missing.</li><li>The dashboard highlights your most-played songs, artists and albums, and <b>Genres</b> help you browse the whole library by tag.</li><li><b>Mixes</b> automatically curate the library - top songs, favorites, fresh finds and genre blends - and you can save any mix as a playlist.</li><li>Favorites, playlists and the last song you played are saved on this device and come back next time.</li></ul><div class="about-h">About this connection</div><ul class="about-list"><li>The music lives on the computer running the server, not on this device.</li><li>The folder it streams from and the server port are managed on that computer and cannot be changed here.</li><li>If the library seems out of date, ask the person running the server to refresh it.</li><li>It is private to your network: no accounts, no cloud, no ads.</li></ul><div class="about-cr">&copy; 2026 Exe Innovate. All rights reserved.</div>';openModal('About Audiocove',body,'Got it','btn-play',null,true)}
+function aboutApp(){var body='<div class="about-logo"><span class="about-icon"><img src="/favicon.ico" alt="Audiocove" draggable="false"></span><div><div class="about-brand">Audiocove<span class="version">v1.0</span></div><div class="about-sub">A private music server for your home</div></div></div><div class="about-desc">Audiocove turns a folder of music on one computer into a private streaming service for your home. Leave the server running and every phone, tablet, TV or PC on your Wi-Fi can open the address and play the whole library.</div><div class="about-note">No cloud, no ads. Your music stays on your home network unless you choose to share it.</div><div class="about-cr">&copy; 2026 Exe Innovate. All rights reserved.</div>';var m=openModal('About Audiocove',body,'Got it','btn-play',null,true);var acts=m.querySelector('.modal-actions');if(acts){var ok=acts.querySelector('[data-x="ok"]');var mk=function(label,url){var b=document.createElement('button');b.className='btn-ghost';b.textContent=label;b.onclick=function(){window.open(url,'_blank','noopener')};return b};acts.insertBefore(mk('Donate','https://ko-fi.com/exeinn'),ok);acts.insertBefore(mk('Help','/help'),ok)}}
 // Fire the callback at most once: a timeout is commonly followed by an error
 // event, and a double callback would re-run onDown (blanking the page) or
 // re-arm a poll that already finished. The cache-buster is the important part:
