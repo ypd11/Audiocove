@@ -12,7 +12,16 @@
 
 # index.html must not be cached, or a new deploy never reaches anyone.
 
+# Cloudflare rewrites /download.html to the extension-less /download, so both
+# spellings are covered here.
+
 /index.html
+  Cache-Control: no-cache
+
+/download
+  Cache-Control: no-cache
+
+/download.html
   Cache-Control: no-cache
 
 # Assets are not hashed, so keep these short rather than immutable.
@@ -39,4 +48,7 @@
   Cache-Control: public, max-age=86400
 
 /icon-512.png
+  Cache-Control: public, max-age=86400
+
+/screenshots/*
   Cache-Control: public, max-age=86400

@@ -1,130 +1,87 @@
 Audiocove Freeware License Agreement
 ====================================
 
-Version 1.0 — 5 October 2026
+Copyright (c) 2026 Exe Innovate. All rights reserved.
 
-Copyright (c) 2026 The Audiocove Authors.
+Audiocove is freeware: free to download, free to use, and free to keep
+using. This is the full agreement that covers it.
 
-This agreement ("Agreement") governs your use of Audiocove, including the
-Windows installer and any copy of the software it installs ("the Software").
-By downloading, installing or using the Software you accept this Agreement. If
-you do not accept these terms, do not download, install or use the Software.
+1. Grant of license
+-------------------
 
-1. Licence grant
-----------------
+Exe Innovate grants you a personal, non-exclusive, non-transferable,
+royalty-free license to install and run Audiocove on any number of
+computers and devices that you own or control, for personal, family and
+other non-commercial use.
 
-Subject to the terms of this Agreement, the Licensor grants you a
-non-exclusive, non-transferable, revocable licence to install and run the
-Software on any number of devices you own or control, for personal and
-non-commercial purposes.
+2. What you may do
+------------------
 
-2. Free of charge
------------------
+You may use Audiocove to stream and manage your own music library. You may
+make backup copies of the installer and of your own settings and data. You
+may give an unmodified copy of the installer to other people so they can
+use Audiocove too.
 
-No licence fee is charged. The Software is provided free of charge.
+3. What you may not do
+----------------------
 
-3. Permitted use
-----------------
+You may not sell Audiocove or charge a fee for it. You may not include it
+in a commercial product or service, rent it, or bundle it with paid
+offerings without written permission. You may not remove or alter the
+copyright notices or the names "Audiocove" and "Exe Innovate". You may not
+use the Audiocove name or its logo to endorse your own product, and you
+may not claim that you wrote or own Audiocove.
 
-You may:
+4. Ownership
+------------
 
-  a. download, install, run and use the Software for personal or
-     non-commercial purposes;
-  b. use the Software on multiple devices;
-  c. make copies of the Software as needed for that use, provided the copies
-     are unmodified and this Agreement is included;
-  d. view and modify the Software's source code for your own use.
+Audiocove, including its source code, artwork, name and documentation,
+remains the property of Exe Innovate. This license gives you permission to
+use the software; it does not transfer ownership of anything. All rights
+not expressly granted here are reserved.
 
-4. Prohibited use
------------------
+5. Online features and their cost
+---------------------------------
 
-You may not:
+Some features use the internet: looking lyrics up in the LRCLIB library,
+checking for updates, and sharing your library over the internet with a
+public address. These features are provided to you free of charge. They
+are not free for the developer, however - the online access that carries
+them costs real money, and that cost grows with use. They are offered as a
+courtesy and may change or be withdrawn, and because they cost the
+developer money, support and donations are genuinely appreciated and help
+keep them running.
 
-  a. sell, sublicense, rent, lease, host or otherwise distribute the
-     Software, whether modified or unmodified, except as expressly permitted
-     in clause 3;
-  b. publish, distribute or make available any modified version of the
-     Software;
-  c. remove, obscure or alter any copyright, trademark or attribution notice
-     in the Software or in the installer;
-  d. use the Software, or any part of it, to build or train any machine
-     learning or artificial intelligence model, or as a dataset for one;
-  e. use the Software in a commercial product or paid service, or on behalf of
-     a business whose primary purpose is to operate it for others.
-
-5. No warranty
+6. No warranty
 --------------
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. THE LICENSOR
-DOES NOT WARRANT THAT THE SOFTWARE WILL BE ERROR-FREE OR UNINTERRUPTED, AND
-DOES NOT WARRANT AGAINST LOSS OF DATA OR ANY OTHER DAMAGE. USE OF THE
-SOFTWARE IS AT YOUR OWN RISK.
+Audiocove is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the implied warranties of
+merchantability, fitness for a particular purpose and non-infringement.
+The entire risk as to the quality and performance of the software is with
+you.
 
-To the maximum extent permitted by law, the Licensor is not liable for any
-claim, damages or other liability, whether in an action of contract, tort or
-otherwise, arising out of or in connection with the Software or its use.
-
-6. Limitation of liability
+7. Limitation of liability
 --------------------------
 
-IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY INDIRECT, INCIDENTAL,
-SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF
-PROFITS, REVENUE, DATA, GOODWILL OR OTHER INTANGIBLE LOSSES, HOWEVER CAUSED
-AND UNDER ANY THEORY OF LIABILITY, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
-DAMAGES.
+To the maximum extent permitted by law, Exe Innovate shall not be liable
+for any direct, indirect, incidental, special, exemplary or consequential
+damages arising out of or relating to the use of, or inability to use,
+Audiocove, including but not limited to loss of data or loss of your music
+files. Keep your own backups.
 
-7. Third-party components
--------------------------
-
-The Software may bundle or depend on components under separate licences, which
-apply in addition to this Agreement and are reproduced in the distribution.
-Nothing in this Agreement limits any rights you may have under those
-licences.
-
-8. Your content
----------------
-
-This Agreement grants no rights in your music, artwork, tags or other files.
-Audiocove reads the media you select and does not copy it off your device.
-You remain responsible for your content and for having the rights to play it.
-
-9. Termination
+8. Termination
 --------------
 
-This Agreement terminates automatically if you breach any of its terms. On
-termination you must stop using the Software and remove it. Clauses 5, 6 and
-10 survive termination.
+This license is effective until terminated. It ends automatically if you
+breach any of its terms. On termination you must stop using Audiocove and
+remove it. Sections 4, 6, 7 and 9 survive termination.
 
-10. No warranty of availability
-------------------------------
+9. Entire agreement
+-------------------
 
-The Licensor may discontinue or withdraw the Software or any update at any
-time, with or without notice.
-
-11. Governing law
------------------
-
-This Agreement is governed by the laws applicable at the Licensor's place of
-residence, without regard to conflict-of-law rules. Any dispute arising from
-this Agreement is subject to the exclusive jurisdiction of the courts at that
-place.
-
-12. Changes
------------
-
-The Licensor may revise this Agreement. Continued use of the Software after a
-revision constitutes acceptance of the revised terms.
-
-13. Contact
------------
-
-Questions about this Agreement may be sent to the address published on the
-project's website.
-
----
-
-If you would prefer a standard open-source licence instead — MIT, Apache-2.0
-or GPL-3.0 — that is a different agreement with different redistribution
-rights, and can be substituted on request.
+This license is the entire agreement between you and Exe Innovate
+regarding Audiocove, and replaces any earlier understanding. If any part
+of it is found unenforceable, the rest remains in full force. Nothing in
+this license limits any rights you have under the law of the place where
+you live that cannot be given up.

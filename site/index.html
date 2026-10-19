@@ -31,7 +31,7 @@
       <a href="#features">Features</a>
       <a href="#how">Install</a>
       <a href="#preview">Preview</a>
-      <a href="#download">Download</a>
+      <a href="/download.html">Download</a>
       <a href="#details">Details</a>
       <a href="#license">License</a>
     </nav>
@@ -49,7 +49,7 @@
         </svg>
         <span class="sr-only" id="themeLabel">Switch to light theme</span>
       </button>
-      <a class="btn btn-sm btn-primary header-cta" href="#download">Download</a>
+      <a class="btn btn-sm btn-primary header-cta" href="/download.html">Download</a>
       <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="siteNav" aria-label="Open menu">
         <span class="nav-bars" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
@@ -64,7 +64,6 @@
 <section class="hero">
   <div class="wrap hero-inner">
     <div class="hero-copy">
-      <p class="pill"><span class="pill-dot" aria-hidden="true"></span> Listen party is in beta</p>
       <h1>Your music library,<br><span class="grad">served over your own network.</span></h1>
       <p class="lede">
         Audiocove is a Windows server for a personal music collection. It indexes the folder
@@ -72,7 +71,7 @@
         television. Files are read in place and never moved, renamed or uploaded.
       </p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="#download">
+        <a class="btn btn-primary" href="/download.html">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.6a3.4 3.4 0 1 0 2 3.1V8h4V3h-6Z" fill="currentColor"/></svg>
           Download installer
         </a>
@@ -81,46 +80,40 @@
       <p class="hero-note">Windows 10 / 11 &middot; MP3, FLAC, WAV, M4A, OGG &middot; no account required</p>
     </div>
 
-    <div class="hero-visual" aria-hidden="true">
-      <div class="mock">
-        <div class="mock-bar">
-          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="mock-url">192.168.0.50:8085</span>
-        </div>
-        <div class="mock-body">
-          <div class="mock-side">
-            <span class="mock-nav on"></span>
-            <span class="mock-nav"></span>
-            <span class="mock-nav"></span>
-            <span class="mock-nav"></span>
-            <span class="mock-nav"></span>
-          </div>
-          <div class="mock-main">
-            <div class="mock-head">
-              <div class="mock-cards">
-                <div class="mock-art a1"></div>
-                <div class="mock-art a2"></div>
-                <div class="mock-art a3"></div>
-                <div class="mock-art a4"></div>
-              </div>
-            </div>
-            <div class="mock-rows">
-              <div class="mock-row playing"><span class="eq"><i></i><i></i><i></i></span><span class="bar w60"></span><span class="bar w25"></span></div>
-              <div class="mock-row"><span class="bar w45"></span><span class="bar w35"></span></div>
-              <div class="mock-row"><span class="bar w70"></span><span class="bar w20"></span></div>
-              <div class="mock-row"><span class="bar w40"></span><span class="bar w30"></span></div>
-              <div class="mock-row"><span class="bar w62"></span><span class="bar w24"></span></div>
-              <div class="mock-row"><span class="bar w48"></span><span class="bar w28"></span></div>
-            </div>
-          </div>
-        </div>
-        <div class="mock-player">
-          <div class="mock-art sm"></div>
-          <div class="mock-np"><span class="bar w40"></span><span class="bar w22"></span></div>
-          <div class="mock-ctrls"><i class="ctl"></i><i class="ctl big"></i><i class="ctl"></i></div>
-          <div class="mock-prog"><span></span></div>
-        </div>
-      </div>
+    <div class="hero-visual">
+      <svg class="lan" viewBox="0 0 420 330" role="img" aria-label="One server streaming music to a phone, a laptop and a television over your own network">
+        <g class="lan-links" fill="none">
+          <path d="M210 162 92 80"/>
+          <path d="M210 162 322 80"/>
+          <path d="M210 162 210 268"/>
+        </g>
+        <circle class="lan-pulse" cx="210" cy="162" r="46" fill="none"/>
+
+        <g class="lan-hub">
+          <rect class="lan-hub-body" x="166" y="118" width="88" height="88" rx="22"/>
+          <rect class="lan-rack" x="186" y="140" width="48" height="10" rx="3"/>
+          <rect class="lan-rack" x="186" y="156" width="48" height="10" rx="3"/>
+          <rect class="lan-rack" x="186" y="172" width="48" height="10" rx="3"/>
+          <circle class="lan-led" cx="192" cy="145" r="2"/>
+          <circle class="lan-led" cx="192" cy="161" r="2"/>
+          <circle class="lan-led" cx="192" cy="177" r="2"/>
+        </g>
+
+        <g>
+          <rect class="lan-b" x="76" y="50" width="32" height="58" rx="7"/>
+          <rect class="lan-d" x="86" y="57" width="12" height="2.5" rx="1.25"/>
+          <circle class="lan-d" cx="92" cy="98" r="2.6"/>
+        </g>
+        <g>
+          <rect class="lan-b" x="298" y="56" width="48" height="32" rx="3"/>
+          <rect class="lan-d" x="290" y="92" width="64" height="6" rx="3"/>
+        </g>
+        <g>
+          <rect class="lan-b" x="172" y="242" width="76" height="50" rx="4"/>
+          <rect class="lan-d" x="205" y="292" width="10" height="9"/>
+          <rect class="lan-d" x="192" y="301" width="36" height="5" rx="2.5"/>
+        </g>
+      </svg>
       <div class="glow"></div>
     </div>
   </div>
@@ -146,7 +139,7 @@
         <span class="ico"><svg viewBox="0 0 24 24"><path d="M4 15V9m4 8V5m4 12v-6m4 8V7m4 10v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
         <h3>Listen party</h3>
         <p>One device holds the deck and every other device follows the same track at the same position. Guests keep transport control; queueing stays with the host.</p>
-        <span class="tag">Beta</span>
+        <span class="tag">Preview</span>
       </article>
 
       <article class="card">
@@ -158,7 +151,7 @@
       <article class="card">
         <span class="ico"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 20.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
         <h3>Renders for the viewing distance</h3>
-        <p>Ships as a web client with no install step on the listening device. Lists are navigable by remote control and scaled for a television as well as a phone.</p>
+        <p>Ships as a web client with no install step on the listening device. Lists are navigable by remote control and scale to fit whatever screen they land on.</p>
       </article>
 
       <article class="card">
@@ -233,52 +226,26 @@
 
     <div class="shots">
       <figure class="shot">
-        <!-- Replace with a real screenshot: site/screens/library.png -->
-        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the song library"></div>
-        <figcaption><strong>Library</strong><span>Queue, shuffle, repeat and favourites.</span></figcaption>
+        <button class="shot-btn" type="button" data-shot="0" aria-label="Open screenshot: Home">
+          <img class="shot-img" src="/screenshots/01.PNG" alt="Screenshot of the Audiocove home view" width="1439" height="878" loading="lazy" decoding="async">
+          <span class="shot-zoom" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6M8 11h6M11 8v6"/></svg></span>
+        </button>
+        <figcaption><strong>Home</strong><span>Your most-played songs, artists and albums up front.</span></figcaption>
       </figure>
       <figure class="shot">
-        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the listen party panel"></div>
-        <figcaption><strong>Listen party</strong><span>Deck assignment and connected listeners.</span></figcaption>
+        <button class="shot-btn" type="button" data-shot="1" aria-label="Open screenshot: Now playing">
+          <img class="shot-img" src="/screenshots/02.PNG" alt="Screenshot of the Audiocove now playing screen" width="1437" height="878" loading="lazy" decoding="async">
+          <span class="shot-zoom" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6M8 11h6M11 8v6"/></svg></span>
+        </button>
+        <figcaption><strong>Now playing</strong><span>Artwork, the queue and synced lyrics.</span></figcaption>
       </figure>
       <figure class="shot">
-        <div class="shot-img placeholder" role="img" aria-label="Screenshot placeholder: the now playing screen"></div>
-        <figcaption><strong>Now playing</strong><span>Artwork, queue and synced lyrics.</span></figcaption>
+        <button class="shot-btn" type="button" data-shot="2" aria-label="Open screenshot: Albums">
+          <img class="shot-img" src="/screenshots/03.PNG" alt="Screenshot of the Audiocove albums view" width="1437" height="877" loading="lazy" decoding="async">
+          <span class="shot-zoom" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6M8 11h6M11 8v6"/></svg></span>
+        </button>
+        <figcaption><strong>Albums</strong><span>The library, browsable by album.</span></figcaption>
       </figure>
-    </div>
-  </div>
-</section>
-
-<!-- ─────────────────────── download ─────────────────────── -->
-<section class="section alt" id="download">
-  <div class="wrap">
-    <div class="dl">
-      <div class="dl-copy">
-        <p class="eyebrow">Download</p>
-        <h2>Audiocove for Windows</h2>
-        <p class="sub">
-          A single installer. It installs the server, leaves it running in the background and
-          starts on login. Open the address it prints and the library is available to the network.
-        </p>
-
-        <!-- Installer link goes here once it exists. -->
-        <a class="btn btn-primary btn-lg" href="#" aria-disabled="true" data-coming-soon>
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.6a3.4 3.4 0 1 0 2 3.1V8h4V3h-6Z" fill="currentColor"/></svg>
-          Installer coming soon
-        </a>
-        <p class="dl-note">This page is where the installer will be published.</p>
-      </div>
-
-      <div class="dl-req">
-        <h3>Requirements</h3>
-        <ul class="req">
-          <li><span>Operating system</span><b>Windows 10 / 11, 64-bit</b></li>
-          <li><span>Formats</span><b>MP3, FLAC, WAV, M4A, OGG</b></li>
-          <li><span>Network</span><b>Ethernet or Wi-Fi</b></li>
-          <li><span>Clients</span><b>Any modern browser</b></li>
-          <li><span>Account</span><b>Not required</b></li>
-        </ul>
-      </div>
     </div>
   </div>
 </section>
@@ -325,28 +292,30 @@
       <p class="sub">Audiocove is free to download and free to use. No licence fee, no activation, no account.</p>
     </div>
 
-    <div class="faq">
-      <details>
-        <summary>What you may do</summary>
-        <p>Install and run it on any device you own or control, for personal or non-commercial use, on as many devices as you like. You may read the source for your own use.</p>
-      </details>
-      <details>
-        <summary>What the licence does not permit</summary>
-        <p>Selling, sublicensing or redistributing the Software, publishing a modified build, stripping attribution, or using it to train a machine-learning model.</p>
-      </details>
-      <details>
-        <summary>Warranty</summary>
-        <p>Provided as is, without warranty of any kind. There is no liability for loss of data or any other damage arising from its use.</p>
-      </details>
-      <details>
-        <summary>Prefer a standard open-source licence?</summary>
-        <p>MIT, Apache-2.0 and GPL-3.0 can be substituted on request. They carry different redistribution rights, so the choice is yours to make rather than ours to assume.</p>
-      </details>
+    <div class="license-box">
+      <p class="license-copy">Copyright &copy; 2026 Exe Innovate. All rights reserved.</p>
+      <h3>1. Grant of license</h3>
+      <p>Exe Innovate grants you a personal, non-exclusive, non-transferable, royalty-free license to install and run Audiocove on any number of computers and devices that you own or control, for personal, family and other non-commercial use.</p>
+      <h3>2. What you may do</h3>
+      <p>You may use Audiocove to stream and manage your own music library. You may make backup copies of the installer and of your own settings and data. You may give an unmodified copy of the installer to other people so they can use Audiocove too.</p>
+      <h3>3. What you may not do</h3>
+      <p>You may not sell Audiocove or charge a fee for it. You may not include it in a commercial product or service, rent it, or bundle it with paid offerings without written permission. You may not remove or alter the copyright notices or the names "Audiocove" and "Exe Innovate". You may not use the Audiocove name or its logo to endorse your own product, and you may not claim that you wrote or own Audiocove.</p>
+      <h3>4. Ownership</h3>
+      <p>Audiocove, including its source code, artwork, name and documentation, remains the property of Exe Innovate. This license gives you permission to use the software; it does not transfer ownership of anything. All rights not expressly granted here are reserved.</p>
+      <h3>5. Online features and their cost</h3>
+      <p>Some features use the internet: looking lyrics up in the LRCLIB library, checking for updates, and sharing your library over the internet with a public address. These features are provided to you free of charge. They are not free for the developer, however - the online access that carries them costs real money, and that cost grows with use. They are offered as a courtesy and may change or be withdrawn, and because they cost the developer money, support and donations are genuinely appreciated and help keep them running.</p>
+      <h3>6. No warranty</h3>
+      <p>Audiocove is provided "as is", without warranty of any kind, express or implied, including but not limited to the implied warranties of merchantability, fitness for a particular purpose and non-infringement. The entire risk as to the quality and performance of the software is with you.</p>
+      <h3>7. Limitation of liability</h3>
+      <p>To the maximum extent permitted by law, Exe Innovate shall not be liable for any direct, indirect, incidental, special, exemplary or consequential damages arising out of or relating to the use of, or inability to use, Audiocove, including but not limited to loss of data or loss of your music files. Keep your own backups.</p>
+      <h3>8. Termination</h3>
+      <p>This license is effective until terminated. It ends automatically if you breach any of its terms. On termination you must stop using Audiocove and remove it. Sections 4, 6, 7 and 9 survive termination.</p>
+      <h3>9. Entire agreement</h3>
+      <p>This license is the entire agreement between you and Exe Innovate regarding Audiocove, and replaces any earlier understanding. If any part of it is found unenforceable, the rest remains in full force. Nothing in this license limits any rights you have under the law of the place where you live that cannot be given up.</p>
     </div>
 
     <p class="license-note">
-      The full text ships with the source as <code>LICENSE</code> in the repository root,
-      and is reproduced at <a href="/LICENSE">/LICENSE</a>.
+      The full text also ships with the app as <code>LICENSE</code> and is reproduced at <a href="/LICENSE">/LICENSE</a>.
     </p>
   </div>
 </section>
@@ -356,7 +325,7 @@
   <div class="wrap cta-inner">
     <h2>Audiocove</h2>
     <p>A LAN music server for Windows.</p>
-    <a class="btn btn-primary btn-lg" href="#download">Download installer</a>
+    <a class="btn btn-primary btn-lg" href="/download.html">Download installer</a>
   </div>
 </section>
 
@@ -371,12 +340,30 @@
     <p class="footer-note">Windows · MP3, FLAC, WAV, M4A, OGG · LAN only</p>
     <nav class="footer-nav" aria-label="Footer">
       <a href="#features">Features</a>
-      <a href="#download">Download</a>
+      <a href="/download.html">Download</a>
       <a href="#details">Details</a>
       <a href="#license">Licence</a>
     </nav>
   </div>
 </footer>
+
+<!-- ───────────────────────── screenshot lightbox ───────────────────────── -->
+<div class="lb" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot viewer" hidden>
+  <div class="lb-backdrop" data-lb-close></div>
+  <button class="lb-close" type="button" data-lb-close aria-label="Close screenshot viewer">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button class="lb-nav lb-prev" type="button" id="lbPrev" aria-label="Previous screenshot">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <figure class="lb-figure">
+    <img class="lb-img" id="lbImg" alt="">
+    <figcaption class="lb-cap" id="lbCap"></figcaption>
+  </figure>
+  <button class="lb-nav lb-next" type="button" id="lbNext" aria-label="Next screenshot">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+</div>
 
 <script src="/script.js"></script>
 </body>

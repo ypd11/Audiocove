@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download — Audiocove</title>
+<meta name="description" content="Download the Audiocove installer for Windows. One file, no account, no cloud — it turns a folder of music into a private server for your own network.">
+<meta name="theme-color" content="#0c0d10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Download Audiocove">
+<meta property="og:description" content="One installer for Windows. No account, no cloud — a private music server for your own network.">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/styles.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="header" id="top">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <img class="brand-mark" src="/favicon.png" alt="" width="26" height="26">
+      <span class="brand-name">Audiocove</span>
+    </a>
+
+    <nav class="nav" id="siteNav" aria-label="Main">
+      <a href="/#features">Features</a>
+      <a href="/#how">Install</a>
+      <a href="/#preview">Preview</a>
+      <a href="/#details">Details</a>
+      <a href="/#license">License</a>
+    </nav>
+
+    <div class="header-actions">
+      <button class="theme-toggle" id="themeToggle" type="button" aria-live="polite">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
+          <g stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.4 5.4l1.8 1.8M16.8 16.8l1.8 1.8M18.6 5.4l-1.8 1.8M7.2 16.8l-1.8 1.8"/>
+          </g>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z" fill="currentColor"/>
+        </svg>
+        <span class="sr-only" id="themeLabel">Switch to light theme</span>
+      </button>
+      <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="siteNav" aria-label="Open menu">
+        <span class="nav-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+    </div>
+    <div class="nav-scrim" id="navScrim" hidden></div>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ─────────────────────── the installer ─────────────────────── -->
+<section class="section">
+  <div class="wrap narrow">
+    <div class="section-head">
+      <p class="eyebrow">Download</p>
+      <h1>Audiocove for Windows</h1>
+      <p class="sub">One installer. It sets up the server, keeps it running in the background and starts it on login — then any browser on your network can play the whole library.</p>
+    </div>
+
+    <div class="dl-card">
+      <div class="dl-card-top">
+        <div>
+          <p class="dl-version">Version 1.0</p>
+          <p class="dl-meta">Windows 10 / 11 &middot; 64-bit &middot; about 11 MB</p>
+        </div>
+        <a class="btn btn-primary btn-lg" href="/Audiocove-Setup.exe" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.2-4.2M12 14l-4.2-4.2"/><path d="M4 16.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5"/></svg>
+          Download for Windows
+        </a>
+      </div>
+      <p class="dl-note">No account, no cloud — it runs entirely on your own network.</p>
+    </div>
+
+    <div class="dl-req-block">
+      <h3>Requirements</h3>
+      <ul class="req">
+        <li><span>Operating system</span><b>Windows 10 / 11, 64-bit</b></li>
+        <li><span>Formats</span><b>MP3, FLAC, WAV, M4A, OGG</b></li>
+        <li><span>Network</span><b>Ethernet or Wi-Fi</b></li>
+        <li><span>Clients</span><b>Any modern browser</b></li>
+        <li><span>Account</span><b>Not required</b></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────── how it works ───────────────────── -->
+<section class="section alt" id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Install</p>
+      <h2>Three steps to a running server</h2>
+    </div>
+
+    <ol class="steps">
+      <li class="step">
+        <span class="step-n">1</span>
+        <div>
+          <h3>Run the installer</h3>
+          <p>Install Audiocove on the machine that already holds the library, then point it at that folder. The scan is recursive and runs in the background.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n">2</span>
+        <div>
+          <h3>Let it bind a port</h3>
+          <p>The server takes the configured port, or the next free one if that is occupied, and prints every LAN address it is reachable on.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n">3</span>
+        <div>
+          <h3>Open it anywhere on the LAN</h3>
+          <p>Load the address in any browser on the same network and assign each device a role. Playback state is kept in step across every session.</p>
+        </div>
+      </li>
+    </ol>
+
+    <p class="license-note">Prefer to read before installing? <a href="/#license">See the licence</a> or <a href="/#details">the details</a>.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img class="brand-mark" src="/favicon.png" alt="" width="22" height="22">
+      <span>Audiocove</span>
+    </div>
+    <p class="footer-note">Windows · MP3, FLAC, WAV, M4A, OGG · LAN only</p>
+    <nav class="footer-nav" aria-label="Footer">
+      <a href="/#features">Features</a>
+      <a href="/download.html">Download</a>
+      <a href="/#details">Details</a>
+      <a href="/#license">Licence</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/script.js"></script>
+</body>
+</html>

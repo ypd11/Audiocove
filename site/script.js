@@ -113,8 +113,6 @@
     }
   }
 
-  /* ---------- the installer button is a placeholder until there is one ---------- */
-  var soon = document.querySelector("[data-coming-soon]");
   if (soon) {
     soon.addEventListener("click", function (e) {
       e.preventDefault();
@@ -122,6 +120,86 @@
       if (note) {
         note.textContent = "The installer is not published yet — this button will point at it once it is.";
         note.style.color = "var(--accent)";
+      }
+    });
+  }
+  /* ---------- screenshot lightbox ---------- */
+  var lb = document.getElementById("lightbox");
+  var lbImg = document.getElementById("lbImg");
+  var lbCap = document.getElementById("lbCap");
+
+  if (lb && lbImg) {
+    var shots = Array.prototype.slice.call(document.querySelectorAll(".shot-btn"));
+    var current = -1;
+    var lastFocus = null;
+
+    function captionFor(i) {
+      var fig = shots[i].closest("figure");
+      var title = fig && fig.querySelector("figcaption strong");
+      var sub = fig && fig.querySelector("figcaption span");
+      var text = title ? title.textContent : "";
+      if (sub) text += (text ? " — " : "") + sub.textContent;
+      return text + (shots.length > 1 ? "  (" + (i + 1) + "/" + shots.length + ")" : "");
+    }
+
+    function show(i) {
+      if (!shots.length) return;
+      current = ((i % shots.length) + shots.length) % shots.length;
+      var img = shots[current].querySelector("img");
+      if (!img) return;
+      lbImg.src = img.currentSrc || img.src;
+      lbImg.alt = img.alt || "";
+      if (lbCap) lbCap.textContent = captionFor(current);
+    }
+
+    function open(i) {
+      lastFocus = document.activeElement;
+      show(i);
+      lb.hidden = false;
+      lb.setAttribute("aria-hidden", "false");
+      document.documentElement.classList.add("lb-open");
+      var closeBtn = lb.querySelector(".lb-close");
+      if (closeBtn) closeBtn.focus();
+    }
+
+    function close() {
+      lb.hidden = true;
+      lb.setAttribute("aria-hidden", "true");
+      document.documentElement.classList.remove("lb-open");
+      lbImg.removeAttribute("src");
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+      lastFocus = null;
+    }
+
+    for (var s = 0; s < shots.length; s++) {
+      (function (idx) {
+        shots[idx].addEventListener("click", function () { open(idx); });
+      })(s);
+    }
+
+    lb.addEventListener("click", function (e) {
+      if (e.target.closest("[data-lb-close]")) close();
+    });
+    var lbPrev = document.getElementById("lbPrev");
+    var lbNext = document.getElementById("lbNext");
+    if (lbPrev) lbPrev.addEventListener("click", function () { show(current - 1); });
+    if (lbNext) lbNext.addEventListener("click", function () { show(current + 1); });
+
+    document.addEventListener("keydown", function (e) {
+      if (lb.hidden) return;
+      var key = e.key;
+      if (key === "Escape" || e.keyCode === 27) close();
+      else if (key === "ArrowLeft" || e.keyCode === 37) show(current - 1);
+      else if (key === "ArrowRight" || e.keyCode === 39) show(current + 1);
+      else if (key === "Tab" || e.keyCode === 9) {
+        /* Keep focus inside the dialog while it is open. */
+        var f = lb.querySelectorAll("button:not([disabled])");
+        if (!f.length) return;
+        var first = f[0];
+        var last = f[f.length - 1];
+        if (!lb.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     });
   }
